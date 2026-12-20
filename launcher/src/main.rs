@@ -62,7 +62,6 @@ mod line_edit;
 mod location_page;
 mod markdown;
 mod mcp;
-mod microsoft;
 mod mod_icons;
 mod modpacks_page;
 mod mods_page;
@@ -76,7 +75,6 @@ mod native_registry_consent;
 mod nav_strip;
 mod new_instance;
 mod notes_cache;
-mod owner_page;
 mod packs_page;
 mod pad_nav;
 mod partner;
@@ -110,7 +108,7 @@ use gpui::{
     KeyBinding, KeyDownEvent, Menu, MenuItem, MouseDownEvent, PathPromptOptions, Pixels, Point,
     SharedString, Stateful, Subscription, Window, WindowBounds, WindowOptions,
 };
-use horizon_launcher::account::{self, Accounts, SignIn, SignInState};
+use horizon_launcher::account::{self, Accounts};
 use horizon_launcher::backend::{self, Job, Msg, Release, Running, Settings, Updates};
 use horizon_launcher::build_import;
 use horizon_launcher::i18n::{self, tr, trf};
@@ -427,8 +425,6 @@ struct Launcher {
     hue_dragging: bool,
     /// Settings > Language's dropdown (`language_page.rs`).
     language_menu: bool,
-    /// The top bar's quick switch of who plays (`switch_page.rs`).
-    account_menu: bool,
     /// The glass sidebar's ⋮ menu (`frame.rs`).
     row_menu: frame::RowMenu,
     /// The rail's hover: whether the pointer is on it, and since when (it eases open and shut).
@@ -500,27 +496,11 @@ struct Launcher {
     /// The toast last drawn (`glass_toast`), by its number.
     toast_seen: Option<u64>,
     root_focus: FocusHandle,
-    /// Microsoft accounts (accounts.json), the sign-in under way and what it last showed.
+    /// The offline profile (accounts.json: nickname, look), and its head.
     accounts: Accounts,
-    auth_status: HashMap<String, account::session::Status>,
-    auth_progress: HashMap<String, account::session::Phase>,
     profile_heads: profile_heads::Heads,
-    /// When page switches last checked every account's sign-in.
-    auth_checked: Option<Instant>,
-    sign_in_target: Option<account::Account>,
-    auth_busy: HashMap<String, u64>,
-    auth_next: u64,
-    sign_in: Option<SignIn>,
-    sign_in_state: Option<SignInState>,
-    /// What to say when the keychain doesn't keep sign-ins ([`account::no_keychain`]).
-    keychain: Option<String>,
-    /// Whether an account here owns the game, by the keychain's last answers (the owner gate);
-    /// none until the keychain has been read.
-    owner: Option<bool>,
-    /// Play was refused (or Home's Sign in pressed): the owner gate's screen is open.
-    owner_screen_open: bool,
-    /// The game is waiting for its session (a token renewal), or a Java instance for its files
-    /// and Java (`start_java`), before it starts.
+    /// The game is waiting for its session, or a Java instance for its files and Java
+    /// (`start_java`), before it starts.
     starting_client: Option<String>,
     /// The instance that start is for, whatever is selected by the time it ends.
     starting_instance: Option<String>,
@@ -555,6 +535,19 @@ struct Launcher {
     proxy_input: line_edit::LineEdit,
     proxy_focused: bool,
     proxy_focus: FocusHandle,
+    /// Settings' profile fields: the nickname, whether it has focus, and its focus handle.
+    name_input: line_edit::LineEdit,
+    name_focused: bool,
+    name_focus: FocusHandle,
+    /// What the last profile action said (saved, or why not).
+    profile_note: Option<Result<String, String>>,
+    /// Baked previews of the profile's skin and cape: name, scale, skin, cape.
+    skin_seen: Option<(
+        String,
+        f32,
+        Option<std::sync::Arc<gpui::RenderImage>>,
+        Option<std::sync::Arc<gpui::RenderImage>>,
+    )>,
     /// Opt-in data collection: the player's answer and Settings' section (`collection`).
     collection: collection::Collection,
     /// Settings' "Connect an AI agent" (`agents_page`).
@@ -895,33 +888,22 @@ mod tests {
         );
     }
 
-    /// An owner's Play works on a version not prepared yet: it prepares it (downloading
-    /// Minecraft from Mojang when this computer has no install), then plays. Without an owner
-    /// it stays off: signing in comes first.
     #[test]
-    fn play_prepares_first_for_an_owner() {
+    fn play_prepares_first() {
         use super::{play_press, PlayPress};
-        assert_eq!(play_press(true, Some(true), false), PlayPress::Play);
-        assert_eq!(play_press(true, None, false), PlayPress::Play);
-        assert_eq!(
-            play_press(false, Some(true), false),
-            PlayPress::PrepareThenPlay
-        );
-        assert_eq!(play_press(false, Some(false), false), PlayPress::Nothing);
-        assert_eq!(play_press(false, None, false), PlayPress::Nothing);
-        assert_eq!(play_press(false, Some(true), true), PlayPress::Nothing);
-        assert_eq!(play_press(true, Some(true), true), PlayPress::Nothing);
+        assert_eq!(play_press(true, false), PlayPress::Play);
+        assert_eq!(play_press(false, false), PlayPress::PrepareThenPlay);
+        assert_eq!(play_press(false, true), PlayPress::Nothing);
+        assert_eq!(play_press(true, true), PlayPress::Nothing);
     }
 
-    /// Home's one button never says Play over a click that prepares, or that cannot play.
+    /// Home's one button never says Play over a click that prepares.
     #[test]
     fn play_says_what_it_will_do() {
         use super::{play_label, play_press};
-        let say = |prepared, owner| play_label(play_press(prepared, owner, false), owner);
-        assert_eq!(say(true, Some(true)), "Play");
-        assert_eq!(say(false, Some(true)), "Prepare & play");
-        assert_eq!(say(false, Some(false)), "Sign in to play");
-        assert_eq!(say(false, None), "Play");
+        let say = |prepared| play_label(play_press(prepared, false));
+        assert_eq!(say(true), "Play");
+        assert_eq!(say(false), "Prepare & play");
     }
 
     /// A server's Join (and every other shortcut) waits like Play: not while the version's
@@ -1090,36 +1072,6 @@ mod tests {
             other_game_label(RowPhase::Starting, None),
             "Another instance is starting"
         );
-    }
-
-    #[test]
-    fn a_completed_sign_in_is_handled_once_across_ui_polls() {
-        use super::{sign_in_change, SignInState};
-        let mut shown = None;
-        let completed = SignInState::Done(Ok(horizon_launcher::account::Account {
-            uuid: "11111111111111111111111111111111".into(),
-            name: "TestAccount".into(),
-            skin: None,
-            cape: None,
-        }));
-        assert!(sign_in_change(&mut shown, SignInState::Starting).is_some());
-        assert!(sign_in_change(&mut shown, SignInState::Starting).is_none());
-        let mut account_reloads = 0;
-        for _ in 0..100 {
-            if matches!(
-                sign_in_change(&mut shown, completed.clone()),
-                Some(SignInState::Done(Ok(_)))
-            ) {
-                account_reloads += 1;
-            }
-        }
-        assert_eq!(
-            account_reloads, 1,
-            "completed sign-in must not restart account checks every frame"
-        );
-        let failed = SignInState::Done(Err("Sign-in cancelled".into()));
-        assert!(sign_in_change(&mut shown, failed.clone()).is_some());
-        assert!(sign_in_change(&mut shown, failed).is_none());
     }
 
     #[test]

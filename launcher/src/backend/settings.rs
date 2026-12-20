@@ -76,6 +76,11 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instance: Option<String>,
     pub minecraft_dir: Option<PathBuf>,
+    /// A Minecraft 26.3 client jar the player picked in Settings ("Choose jar…"); when set, it is
+    /// prepared from instead of the folders. Horizon Offline has no Microsoft account, so
+    /// preparing only ever uses the player's own Minecraft files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minecraft_jar: Option<PathBuf>,
     pub server_dir: Option<PathBuf>,
     /// Unset means on: only a player who turned it off has `false` here. 0.1.1 wrote its
     /// `auto_install` (off by default) for everyone, so this is a new key and that one is ignored.

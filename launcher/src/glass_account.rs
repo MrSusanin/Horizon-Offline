@@ -1,166 +1,349 @@
-//! Settings' Account card in the glass look, as the mockup's: who plays now (a big head, the
-//! name, how), and the Microsoft card beside it with its white Sign in with Microsoft button.
-//!
-//! Not in the mockup, kept in its patterns: the Microsoft accounts already signed in (in the
-//! Microsoft card, with Play as, Refresh and Sign out), the sign-in's code, progress and problems.
-
+//! Settings' Account card for the offline profile: the nickname that plays, and the skin and
+//! cape PNGs the launcher keeps for it (`horizon_launcher::skins`). There is no Microsoft
+//! sign-in in Horizon Offline: nothing here talks to the network.
 use super::*;
-use crate::glass_ui::{self as ui, white, Tone};
+use crate::glass_ui::{self as ui, white};
+use gpui::RenderImage;
+use horizon_launcher::skins::{self, Model};
 use horizon_theme::glass::{ink, radius};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+/// Points per skin texel in the preview.
+const TEXEL: f32 = 5.;
 
 impl Launcher {
-    pub(super) fn glass_account(&mut self, cx: &mut Context<Self>) -> Div {
-        let wide = self.window_width >= crate::glass_home::WIDE;
-        // Signed out, "who plays" would only repeat the Microsoft card's call to sign in.
-        if self.accounts.selected().is_none() {
-            return div().child(self.glass_microsoft_card(cx).w_full());
-        }
-        let left = self.glass_who_plays();
-        let right = self.glass_microsoft_card(cx);
-        if wide {
-            div()
-                .flex()
-                .flex_row()
-                .gap(px(8.))
-                .child(left.flex_1().min_w(px(280.)).p(px(20.)))
-                .child(right.flex_none().w(px(360.)))
+    /// Applies the nickname typed in the field: validates it, saves the profile and its look.
+    pub(super) fn save_profile_name(&mut self) {
+        let typed = self.name_input.text().trim().to_owned();
+        let mut accounts = Accounts::load();
+        let result = match accounts.rename(&typed) {
+            Ok(()) => match accounts.save() {
+                Ok(()) => {
+                    self.accounts = accounts;
+                    self.skin_seen = None;
+                    self.name_input.set(self.accounts.name());
+                    self.load_profile_heads();
+                    Ok(tr("Name saved.").to_string())
+                }
+                Err(e) => Err(e),
+            },
+            Err(e) => Err(e),
+        };
+        self.profile_note = Some(result);
+    }
+
+    fn choose_profile_file(&mut self, cape: bool, cx: &mut Context<Self>) {
+        let title = if cape { "Choose cape PNG" } else { "Choose skin PNG" };
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(tr(title).into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(mut paths))) = paths.await else {
+                return;
+            };
+            let Some(path) = paths.pop() else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.take_profile_file(path, cape);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn take_profile_file(&mut self, path: PathBuf, cape: bool) {
+        let mut accounts = Accounts::load();
+        let name = accounts.name();
+        let dir = skins::dir();
+        let done = skins::keep(&dir, &name, &path, cape).and_then(|()| {
+            let mut look = accounts.look(&name);
+            if cape {
+                look.cape = true;
+            } else {
+                look.skin = true;
+            }
+            accounts.set_look(&name, look);
+            accounts.save()
+        });
+        self.profile_note = Some(match done {
+            Ok(()) => {
+                self.accounts = accounts;
+                self.skin_seen = None;
+                Ok(tr(if cape { "Cape saved." } else { "Skin saved." }).to_string())
+            }
+            Err(e) => Err(e),
+        });
+    }
+
+    /// Turns the profile's skin (or cape) on or off; the PNG stays on disk for later.
+    fn set_profile_part(&mut self, cape: bool, on: bool) {
+        let mut accounts = Accounts::load();
+        let name = accounts.name();
+        let mut look = accounts.look(&name);
+        if cape {
+            look.cape = on;
         } else {
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(16.))
-                .child(left.w_full().min_w_0().p(px(20.)))
-                .child(right.w_full())
+            look.skin = on;
+        }
+        accounts.set_look(&name, look);
+        match accounts.save() {
+            Ok(()) => {
+                self.accounts = accounts;
+                self.skin_seen = None;
+                self.profile_note = None;
+            }
+            Err(e) => self.profile_note = Some(Err(e)),
         }
     }
 
-    /// The player now.
-    fn glass_who_plays(&self) -> Div {
+    fn set_profile_model(&mut self, model: Model) {
+        let mut accounts = Accounts::load();
+        let name = accounts.name();
+        let mut look = accounts.look(&name);
+        look.model = model;
+        accounts.set_look(&name, look);
+        match accounts.save() {
+            Ok(()) => {
+                self.accounts = accounts;
+                self.skin_seen = None;
+                self.profile_note = None;
+            }
+            Err(e) => self.profile_note = Some(Err(e)),
+        }
+    }
+
+    /// The baked previews of the profile's skin (front, 16x32 texels) and cape (10x16), when
+    /// the look has them. Re-baked when the window's scale changed or a file changed.
+    fn profile_previews(&mut self) -> (Option<Arc<RenderImage>>, Option<Arc<RenderImage>>) {
+        let scale = self.scale;
+        let name = self.accounts.name();
+        if let Some((seen_name, seen_scale, skin, cape)) = &self.skin_seen {
+            if *seen_name == name && *seen_scale == scale {
+                return (skin.clone(), cape.clone());
+            }
+        }
+        let look = self.accounts.look(&name);
+        let (skin_file, cape_file) = skins::files(&skins::dir(), &name);
+        let read = |f: &PathBuf| std::fs::read(f).ok();
+        let skin = read(&skin_file)
+            .filter(|_| look.skin)
+            .and_then(|b| skins::read_skin(&b).ok())
+            .map(|png| art::bake(&skins::front(&png, look.model), 16, 32, TEXEL, scale));
+        let cape = read(&cape_file)
+            .filter(|_| look.cape)
+            .and_then(|b| skins::read_cape(&b).ok())
+            .map(|png| art::bake(&skins::cape_front(&png), 10, 16, TEXEL, scale));
+        self.skin_seen = Some((name, scale, skin.clone(), cape.clone()));
+        (skin, cape)
+    }
+
+    /// The nickname field: Enter saves, Escape leaves the field, every edit is kept in the
+    /// field until Save is pressed (the profile's name changes only on save).
+    fn profile_name_field(&self, cx: &mut Context<Self>, width: f32) -> Div {
         let t = self.theme;
-        let (uuid, name, status) = match self.accounts.selected() {
-            Some(a) => (
-                Some(a.uuid.clone()),
-                a.name.clone(),
-                (Tone::Live, tr("Microsoft account · online servers too")),
-            ),
-            None => (
-                None,
-                tr("Sign in with Microsoft").to_string(),
-                (Tone::Off, tr(account::NEEDS_OWNER)),
-            ),
-        };
-        let head = div()
-            .flex_none()
-            .size(px(56.))
-            .rounded(px(14.))
+        let focused = self.name_focused;
+        let field = div()
+            .id("profile-name")
+            .track_focus(&self.name_focus)
+            .child(crate::pad_nav::field(&self.name_focus))
+            .flex()
+            .items_center()
+            .w(px(width))
+            .h(px(40.))
+            .px(px(12.))
             .overflow_hidden()
-            .child(
-                self.profile_heads
-                    .draw(uuid.as_deref(), 56., self.scale, &t),
-            );
-        let header = div().flex().items_center().gap(px(16.)).child(head).child(
-            div()
-                .flex()
-                .flex_col()
-                .min_w_0()
-                .gap(px(10.))
-                .child(
-                    div()
-                        .font_family(horizon_theme::glass::DISPLAY_FONT)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        // A compact summary: the top bar and the account rows name the
-                        // player too, so this is no page headline.
-                        .text_size(px(22.))
-                        .line_height(px(28.))
-                        .text_color(white(ink::FULL))
-                        .truncate()
-                        .child(name),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_start()
-                        .gap(px(8.))
-                        .child(ui::dot(status.0).mt(px(7.)))
-                        .child(
-                            ui::text(14., FontWeight::NORMAL, 0.65)
-                                .flex_1()
-                                .min_w_0()
-                                .line_height(px(21.))
-                                .child(status.1),
-                        ),
-                ),
-        );
-
-        div().flex().flex_col().child(header)
+            .rounded(px(10.))
+            .border_1()
+            .border_color(if focused { t.accent } else { t.outline })
+            .bg(t.well)
+            .font_family(horizon_theme::glass::FONT)
+            .text_size(px(15.))
+            .cursor_text()
+            .child(line_edit::content(
+                &self.name_input,
+                &t,
+                focused,
+                false,
+                false,
+                tr("3 to 16 letters, digits or _"),
+            ))
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                window.focus(&this.name_focus, cx);
+                cx.notify();
+            }))
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                match line_edit::handle(&mut this.name_input, ev, cx) {
+                    line_edit::Key::Pass => return,
+                    line_edit::Key::Escape => window.blur(cx),
+                    line_edit::Key::Enter => this.save_profile_name(),
+                    _ => {}
+                }
+                cx.stop_propagation();
+                cx.notify();
+            }));
+        line_edit::mouse(field, cx, |this| &mut this.name_input)
     }
 
-    /// The Microsoft card: the accounts signed in here, then adding one (the mockup's card).
-    fn glass_microsoft_card(&mut self, cx: &mut Context<Self>) -> Div {
-        let t = self.theme;
-        let has_accounts = !self.accounts.accounts.is_empty();
-        let (rows, _) = if has_accounts {
-            ui::flat_rows(|| self.microsoft_rows(cx))
-        } else {
-            (div(), 0)
-        };
-        let (title, detail, action) = self.sign_in_parts(cx);
-        let configured = account::client_id().is_some();
-        let idle = self.sign_in_state.is_none()
-            || matches!(self.sign_in_state, Some(SignInState::Done(_)));
-        let first = !has_accounts && self.sign_in_target.is_none();
-        let heading = if first {
-            tr("Play online with your Microsoft account").to_string()
-        } else {
-            title
-        };
-        let note: AnyElement = if first && configured && self.sign_in_state.is_none() {
+    /// A small glass button of the profile card.
+    fn glass_profile_button(
+        &self,
+        id: &'static str,
+        label: String,
+        t: &Theme,
+    ) -> Stateful<Div> {
+        keyboard(
             div()
-                .child(tr(
-                    "Sign in with the account that owns Minecraft: Java Edition. Your name and \
-                     skin come along to online servers, like in other launchers.",
-                ))
-                .into_any_element()
-        } else {
-            detail.into_any_element()
+                .id(id)
+                .flex()
+                .items_center()
+                .justify_center()
+                .h(px(38.))
+                .px(px(16.))
+                .rounded(px(radius::ROW))
+                .bg(white(0.10))
+                .hover(|s| s.bg(white(0.16)))
+                .cursor_pointer()
+                .font_family(horizon_theme::glass::FONT)
+                .text_size(px(14.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(white(ink::FULL))
+                .child(label),
+            t,
+        )
+    }
+
+    /// Settings' Account card in the glass look: the profile, its nickname and its look.
+    pub(super) fn glass_account(&mut self, cx: &mut Context<Self>) -> Div {
+        let t = self.theme;
+        let name = self.accounts.name();
+        let look = self.accounts.look(&name);
+        let (skin_preview, cape_preview) = self.profile_previews();
+        let (has_skin_file, has_cape_file) = {
+            let (s, c) = skins::files(&skins::dir(), &name);
+            (s.is_file(), c.is_file())
         };
-        // Adding an account is the mockup's white button; signing one in again, the code and
-        // the waiting keep their own buttons.
-        let button: Option<AnyElement> = if configured && idle && self.sign_in_target.is_none() {
-            Some(
-                keyboard(
-                    div()
-                        .id("glass-sign-in")
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .gap(px(10.))
-                        .h(px(48.))
-                        .w_full()
-                        .mt(px(24.))
-                        .rounded(px(radius::ROW))
-                        .bg(gpui::white())
-                        // On a light plate, Microsoft's white button keeps an edge.
-                        .when(ui::light(), |d| d.border_1().border_color(ui::white(0.15)))
-                        .cursor_pointer()
-                        .hover(|s| s.opacity(0.9))
-                        .font_family(horizon_theme::glass::FONT)
-                        .text_size(px(15.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(gpui::rgb(0x100a1f))
-                        .child(microsoft::logo(18.))
-                        .child(tr("Sign in with Microsoft")),
+        let note = match &self.profile_note {
+            Some(Ok(said)) => ui::text(13., FontWeight::NORMAL, 0.75)
+                .text_color(white(0.75))
+                .child(said.clone()),
+            Some(Err(why)) => ui::text(13., FontWeight::NORMAL, 0.75)
+                .text_color(gpui::rgb(0xf87171))
+                .child(why.clone()),
+            None => ui::text(13., FontWeight::NORMAL, 0.5).child(tr(
+                "The offline profile: your nickname in single player and on servers that \
+                 accept players without an account.",
+            )),
+        };
+
+        let name_row = div()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .child(self.profile_name_field(cx, 240.))
+            .child(
+                self.glass_profile_button("profile-save", tr("Save").to_string(), &t)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.save_profile_name();
+                        cx.notify();
+                    })),
+            );
+
+        let preview = div()
+            .flex()
+            .items_end()
+            .gap(px(12.))
+            .min_h(px(160.))
+            .when_some(skin_preview.clone(), |d, image| {
+                d.child(
+                    gpui::img(image)
+                        .w(px(16. * TEXEL))
+                        .h(px(32. * TEXEL)),
+                )
+            })
+            .when_some(cape_preview.clone(), |d, image| {
+                d.child(gpui::img(image).w(px(10. * TEXEL)).h(px(16. * TEXEL)))
+            })
+            .when(skin_preview.is_none() && cape_preview.is_none(), |d| {
+                d.child(ui::text(14., FontWeight::NORMAL, 0.55).child(tr(
+                    "No skin of your own yet: the game draws the default one.",
+                )))
+            });
+
+        let skin_buttons = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(8.))
+            .child(
+                self.glass_profile_button(
+                    "profile-skin",
+                    tr(if has_skin_file { "Choose another skin PNG…" } else { "Choose skin PNG…" })
+                        .to_string(),
                     &t,
                 )
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                    this.start_sign_in();
+                    this.choose_profile_file(false, cx);
                     cx.notify();
-                }))
-                .into_any_element(),
+                })),
             )
-        } else {
-            action.map(|a| div().mt(px(20.)).child(a).into_any_element())
-        };
+            .when(look.skin, |d| {
+                d.child(
+                    self.glass_profile_button("profile-skin-off", tr("Remove skin").to_string(), &t)
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.set_profile_part(false, false);
+                            cx.notify();
+                        })),
+                )
+            })
+            .child(
+                self.glass_profile_button(
+                    "profile-cape",
+                    tr(if has_cape_file { "Choose another cape PNG…" } else { "Choose cape PNG…" })
+                        .to_string(),
+                    &t,
+                )
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.choose_profile_file(true, cx);
+                    cx.notify();
+                })),
+            )
+            .when(look.cape, |d| {
+                d.child(
+                    self.glass_profile_button("profile-cape-off", tr("Remove cape").to_string(), &t)
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.set_profile_part(true, false);
+                            cx.notify();
+                        })),
+                )
+            });
+
+        let model_buttons = div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(ui::text(14., FontWeight::NORMAL, 0.65).child(tr("Arms:")))
+            .child(
+                self.glass_profile_button("profile-classic", tr("Classic").to_string(), &t)
+                    .when(look.model == Model::Classic, |d| d.bg(white(0.24)))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.set_profile_model(Model::Classic);
+                        cx.notify();
+                    })),
+            )
+            .child(
+                self.glass_profile_button("profile-slim", tr("Slim").to_string(), &t)
+                    .when(look.model == Model::Slim, |d| d.bg(white(0.24)))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.set_profile_model(Model::Slim);
+                        cx.notify();
+                    })),
+            );
+
         div()
             .flex()
             .flex_col()
@@ -169,37 +352,221 @@ impl Launcher {
             .border_1()
             .border_color(white(ui::edge::REST))
             .p(px(24.))
-            .when(has_accounts, |d| {
-                d.child(rows.mx(px(-16.)).mt(px(-16.)).mb(px(16.)))
-            })
-            .child(microsoft::logo(36.))
+            .gap(px(14.))
             .child(
                 div()
-                    .mt(px(20.))
                     .font_family(horizon_theme::glass::DISPLAY_FONT)
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(px(22.))
-                    .line_height(px(27.5))
+                    .line_height(px(28.))
                     .text_color(white(ink::FULL))
-                    .child(heading),
+                    .child(tr("Profile")),
+            )
+            .child(note)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(16.))
+                    .child(
+                        div()
+                            .flex_none()
+                            .size(px(48.))
+                            .rounded(px(12.))
+                            .overflow_hidden()
+                            .child(self.profile_heads.draw(
+                                Some(name.as_str()),
+                                48.,
+                                self.scale,
+                                &t,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .font_family(horizon_theme::glass::DISPLAY_FONT)
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_size(px(18.))
+                                    .text_color(white(ink::FULL))
+                                    .child(name.clone()),
+                            )
+                            .child(
+                                ui::text(13., FontWeight::NORMAL, 0.55).child(format!(
+                                    "Offline profile · UUID {}",
+                                    self.accounts
+                                        .selected()
+                                        .map(|a| a.uuid.clone())
+                                        .unwrap_or_default()
+                                )),
+                            ),
+                    ),
+            )
+            .child(name_row)
+            .child(preview)
+            .child(skin_buttons)
+            .child(model_buttons)
+            .child(
+                ui::text(12., FontWeight::NORMAL, 0.45).child(tr(
+                    "A 64×64 (or 64×32) skin PNG and a 64×32 cape PNG. You see the skin on \
+                     yourself in single player and where the server sends no skin of its own; \
+                     capes aren't drawn by the game yet.",
+                )),
+            )
+    }
+
+    /// Settings' Account rows in the blocky look: the same offline profile, as numbered rows;
+    /// returns them and how many there are.
+    pub(crate) fn account_rows(&mut self, cx: &mut Context<Self>) -> (Div, usize) {
+        let t = self.theme;
+        let name = self.accounts.name();
+        let look = self.accounts.look(&name);
+        let (has_skin_file, has_cape_file) = {
+            let (s, c) = skins::files(&skins::dir(), &name);
+            (s.is_file(), c.is_file())
+        };
+        let note: AnyElement = match &self.profile_note {
+            Some(Ok(said)) => div()
+                .text_color(t.success)
+                .child(said.clone())
+                .into_any_element(),
+            Some(Err(why)) => div()
+                .text_color(t.danger)
+                .child(why.clone())
+                .into_any_element(),
+            None => div()
+                .child(tr(
+                    "The offline profile: no Microsoft account, just this nickname.",
+                ))
+                .into_any_element(),
+        };
+        let name_actions = div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(self.profile_name_field(cx, 220.))
+            .child(
+                button("profile-save", "Save", Kind::Secondary, &t).on_click(cx.listener(
+                    |this, _: &ClickEvent, _, cx| {
+                        this.save_profile_name();
+                        cx.notify();
+                    },
+                )),
+            );
+        let skin_detail = trf(
+            "Model: {model}. A 64×64 (or 64×32) skin PNG. You see it on yourself in single player and where the server sends no skin of its own.",
+            &[(
+                "model",
+                if look.model == Model::Slim {
+                    "slim (3-pixel arms)"
+                } else {
+                    "classic (4-pixel arms)"
+                },
+            )],
+        );
+        let mut skin_actions = div().flex().items_center().gap(px(4.));
+        skin_actions = skin_actions
+            .child(
+                button(
+                    "profile-skin",
+                    if has_skin_file {
+                        "Choose another PNG…"
+                    } else {
+                        "Choose PNG…"
+                    },
+                    Kind::Ghost,
+                    &t,
+                )
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.choose_profile_file(false, cx);
+                    cx.notify();
+                })),
             )
             .child(
-                ui::text(14., FontWeight::NORMAL, 0.65)
-                    .mt(px(8.))
-                    .line_height(px(21.7))
-                    .child(note),
+                button("profile-classic", "Classic", Kind::Ghost, &t).on_click(cx.listener(
+                    |this, _: &ClickEvent, _, cx| {
+                        this.set_profile_model(Model::Classic);
+                        cx.notify();
+                    },
+                )),
             )
-            .children(button)
-            .when(configured, |d| {
-                d.child(
-                    ui::text(12., FontWeight::NORMAL, 0.45)
-                        .mt(px(12.))
-                        .line_height(px(18.))
+            .child(
+                button("profile-slim", "Slim", Kind::Ghost, &t).on_click(cx.listener(
+                    |this, _: &ClickEvent, _, cx| {
+                        this.set_profile_model(Model::Slim);
+                        cx.notify();
+                    },
+                )),
+            );
+        if look.skin {
+            skin_actions = skin_actions.child(
+                button("profile-skin-off", "Remove", Kind::Ghost, &t).on_click(cx.listener(
+                    |this, _: &ClickEvent, _, cx| {
+                        this.set_profile_part(false, false);
+                        cx.notify();
+                    },
+                )),
+            );
+        }
+        let mut cape_actions = div().flex().items_center().gap(px(4.)).child(
+            button(
+                "profile-cape",
+                if has_cape_file {
+                    "Choose another PNG…"
+                } else {
+                    "Choose PNG…"
+                },
+                Kind::Ghost,
+                &t,
+            )
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.choose_profile_file(true, cx);
+                cx.notify();
+            })),
+        );
+        if look.cape {
+            cape_actions = cape_actions.child(
+                button("profile-cape-off", "Remove", Kind::Ghost, &t).on_click(cx.listener(
+                    |this, _: &ClickEvent, _, cx| {
+                        this.set_profile_part(true, false);
+                        cx.notify();
+                    },
+                )),
+            );
+        }
+        let rows = div()
+            .flex()
+            .flex_col()
+            .child(index_row(
+                1,
+                tr("Player name"),
+                Some(note),
+                Some(name_actions.into_any_element()),
+                &t,
+            ))
+            .child(index_row(
+                2,
+                tr("Skin"),
+                Some(div().child(skin_detail).into_any_element()),
+                Some(skin_actions.into_any_element()),
+                &t,
+            ))
+            .child(index_row(
+                3,
+                tr("Cape"),
+                Some(
+                    div()
                         .child(tr(
-                            "Microsoft's own page opens in your browser. Horizon never sees your \
-                             password.",
-                        )),
-                )
-            })
+                            "A 64×32 cape PNG, kept by the launcher and handed to the game. The game doesn't draw capes yet.",
+                        ))
+                        .into_any_element(),
+                ),
+                Some(cape_actions.into_any_element()),
+                &t,
+            ));
+        (rows, 3)
     }
 }

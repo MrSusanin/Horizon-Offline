@@ -149,6 +149,7 @@ const SESSION_SKIN_FOR: std::time::Duration = std::time::Duration::from_secs(24 
 /// The skin URL Mojang's public session server lists for the profile `uuid` (32 hex digits), kept
 /// beside the cached skins for [`SESSION_SKIN_FOR`]. None when it has none (the default skin) or
 /// can't be reached.
+#[allow(dead_code)]
 fn session_skin(
     uuid: &str,
     cache: &Path,
@@ -202,11 +203,9 @@ fn profile_face_with(
     use sha1::{Digest, Sha1};
     // An account saved without its skin (signed in before skins were kept, or its profile
     // answered without one) asks Mojang's session server, which needs no token.
-    let url = account
-        .skin
-        .as_ref()
-        .map(|(url, _)| url.clone())
-        .or_else(|| session_skin(&account.uuid, cache, fetch));
+    // Offline profiles have no Mojang skin to ask the session server about: only a skin URL kept
+    // on the account itself is used; otherwise the UUID's default skin is drawn.
+    let url = account.skin.as_ref().map(|(url, _)| url.clone());
     if let Some(url) = &url {
         // Public Minecraft texture URLs only, fetched over https whatever scheme the session
         // server answered with; never send credentials to a skin host.

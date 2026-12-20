@@ -1023,32 +1023,28 @@ impl Launcher {
 
         let (name, how) = self.who_plays();
         let face = self.accounts.selected().map(|a| a.uuid.clone());
-        let open = self.account_menu;
-        // Signed out, the chip is only the face: the Sign in with Microsoft button beside it
-        // says it once, and the page tabs keep their room.
-        let signed_in = face.is_some() && !tight;
-        let chip =
-            div()
-                .id("account")
-                .relative()
-                .when(tight, |d| d.tooltip(ui::tip(name.clone())))
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .h(px(44.))
-                .pl(px(8.))
-                .pr(px(12.))
-                .rounded(px(radius::ROW))
-                .bg(white(if open { fill::ACTIVE } else { fill::ROW_HOVER }))
-                .when(!open, |d| d.hover(|s| s.bg(white(0.09))))
-                .cursor_pointer()
-                .child(
-                    div().size(px(26.)).rounded(px(7.)).overflow_hidden().child(
-                        self.profile_heads
-                            .draw(face.as_deref(), 26., self.scale, &t),
-                    ),
-                )
-                .children(signed_in.then(|| {
+        let chip = div()
+            .id("account")
+            .relative()
+            .when(tight, |d| d.tooltip(ui::tip(name.clone())))
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .h(px(44.))
+            .pl(px(8.))
+            .pr(px(12.))
+            .rounded(px(radius::ROW))
+            .bg(white(fill::ROW_HOVER))
+            .hover(|s| s.bg(white(0.09)))
+            .cursor_pointer()
+            .child(
+                div().size(px(26.)).rounded(px(7.)).overflow_hidden().child(
+                    self.profile_heads
+                        .draw(face.as_deref(), 26., self.scale, &t),
+                ),
+            )
+            .when(!tight, |d| {
+                d.child(
                     div()
                         .flex()
                         .flex_col()
@@ -1059,65 +1055,19 @@ impl Launcher {
                                 .truncate()
                                 .child(name),
                         )
-                        .children((!compact).then(|| {
+                        .child(
                             ui::text(12., FontWeight::NORMAL, ink::QUIET)
                                 .line_height(px(15.))
-                                .child(how)
-                        }))
-                }))
-                .child(
-                    ui::icon("arrow-down-01", 16., white(ink::FAINT))
-                        .ml(px(4.))
-                        .with_transformation(gpui::Transformation::rotate(gpui::radians(
-                            if open { std::f32::consts::PI } else { 0. },
-                        ))),
+                                .child(how),
+                        ),
                 )
-                .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
-                    if this.closed_by_this_press(event) {
-                        return;
-                    }
-                    this.account_menu = !this.account_menu;
-                    if this.account_menu {
-                        this.accounts = Accounts::load();
-                        this.load_profile_heads();
-                    }
-                    cx.notify();
-                }));
-        let account = div()
-            .relative()
-            .child(keyboard(chip, &t))
-            .children(self.glass_account_menu(cx));
+            })
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.go(Page::Settings);
+                cx.notify();
+            }));
+        let account = keyboard(chip, &t);
 
-        // Signing in with Microsoft, while nobody is: the mockup's button.
-        let sign_in = self.accounts.selected().is_none().then(|| {
-            keyboard(
-                div()
-                    .id("topbar-sign-in")
-                    .relative()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .h(px(44.))
-                    .px(px(if tight { 14. } else { 16. }))
-                    .rounded(px(radius::ROW))
-                    .bg(white(fill::BUTTON))
-                    .hover(|s| s.bg(white(fill::BUTTON_HOVER)))
-                    .cursor_pointer()
-                    .child(microsoft::logo(16.))
-                    .when(!tight, |d| {
-                        d.child(
-                            ui::text(14., FontWeight::MEDIUM, ink::FULL)
-                                .child(tr("Sign in with Microsoft")),
-                        )
-                    })
-                    .when(tight, |d| d.tooltip(ui::tip(tr("Sign in with Microsoft"))))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.start_sign_in();
-                        cx.notify();
-                    })),
-                &t,
-            )
-        });
         // Search: the palette (⌘K or Ctrl+K anywhere), as a field-shaped button.
         let sid = SharedString::from("topbar-search");
         let key: &str = if cfg!(target_os = "macos") {
@@ -1199,94 +1149,8 @@ impl Launcher {
                     .items_center()
                     .gap(px(8.))
                     .child(search)
-                    .child(account)
-                    .children(sign_in),
+                    .child(account),
             )
-    }
-
-    /// The menu under the player (`Switch player`): everyone who can play, then Manage accounts.
-    fn glass_account_menu(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        if !self.account_menu {
-            return None;
-        }
-        let t = self.theme;
-        let soft = self.look.accent_soft;
-        let now = self.accounts.selected().map(|a| a.uuid.clone());
-        let mut menu = ui::popover(250.)
-            .id("account-menu")
-            .occlude()
-            .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, _, cx| {
-                this.account_menu = false;
-                this.menu_closed_at = Some(event.position);
-                cx.notify();
-            }));
-        for (i, (who, name, how)) in self.players().into_iter().enumerate() {
-            let chosen = Some(&who) == now.as_ref();
-            let id = SharedString::from(format!("account-pick-{i}"));
-            menu = menu.child(keyboard(
-                track_hover(
-                    div()
-                        .id(id.clone())
-                        .relative()
-                        .flex()
-                        .items_center()
-                        .gap(px(12.))
-                        .h(px(48.))
-                        .px(px(10.))
-                        .rounded(px(radius::CONTROL))
-                        .cursor_pointer()
-                        .child(hover_layer(&id, white(0.07), radius::CONTROL, 0.))
-                        .child(
-                            div()
-                                .relative()
-                                .size(px(30.))
-                                .rounded(px(8.))
-                                .overflow_hidden()
-                                .child(self.profile_heads.draw(
-                                    Some(who.as_str()),
-                                    30.,
-                                    self.scale,
-                                    &t,
-                                )),
-                        )
-                        .child(
-                            div()
-                                .relative()
-                                .flex()
-                                .flex_col()
-                                .flex_1()
-                                .min_w_0()
-                                .child(
-                                    ui::text(14., FontWeight::MEDIUM, ink::FULL)
-                                        .truncate()
-                                        .child(name),
-                                )
-                                .child(ui::text(12., FontWeight::NORMAL, ink::FAINT).child(how)),
-                        )
-                        .when(chosen, |d| {
-                            d.child(ui::icon("tick-02", 16., ui::color(soft)).relative())
-                        })
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            this.play_as(&who);
-                            cx.notify();
-                        })),
-                    id,
-                ),
-                &t,
-            ));
-        }
-        menu = menu.child(div().mt(px(4.)).child(
-            ui::menu_row("account-manage", "user", tr("Manage accounts"), false, &t).on_click(
-                cx.listener(|this, _: &ClickEvent, _, cx| {
-                    this.account_menu = false;
-                    this.go(Page::Settings);
-                    cx.notify();
-                }),
-            ),
-        ));
-        Some(deferred(
-            div().absolute().top(px(52.)).right_0().child(menu),
-        ))
     }
 
     /// The ⋮ menu of a sidebar row, beside it: Edit…, Duplicate…, Open folder, Export…,

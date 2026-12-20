@@ -543,69 +543,21 @@ pub(crate) enum PlayPress {
     Nothing,
 }
 
-/// Account state uses the same semantic colors as the launcher's other notices. Keep a
-/// distinct icon and the full label so color is never the only way to recognize a state.
-pub(crate) fn account_status_line(
-    status: Option<&account::session::Status>,
-    progress: Option<&str>,
-    t: &Theme,
-) -> Div {
-    use account::session::State;
-    let (icon, color, label) = if let Some(progress) = progress {
-        ("clock", t.muted, progress)
-    } else {
-        let (icon, color) = match status.map(|s| s.state) {
-            Some(State::Ready) => ("check", t.success),
-            Some(State::NeedsRefresh | State::Retry) => ("reload", t.warn),
-            Some(State::SignInRequired) => ("user", t.danger),
-            Some(State::OwnershipRequired) => ("info-box", t.danger),
-            None => ("info-box", t.muted),
-        };
-        (
-            icon,
-            color,
-            status.map_or("Sign-in not checked", |s| s.label()),
-        )
-    };
-    div()
-        .flex()
-        .items_center()
-        .gap(px(6.))
-        .text_color(color)
-        .child(blocks::icon(icon, 14., color))
-        .child(tr(label).to_owned())
-}
-
-/// Polling must handle each sign-in transition once. Replaying a completed sign-in
-/// restarts every account's status worker and leaves the UI perpetually checking.
-pub(crate) fn sign_in_change(
-    shown: &mut Option<SignInState>,
-    next: SignInState,
-) -> Option<SignInState> {
-    if shown.as_ref() == Some(&next) {
-        return None;
-    }
-    *shown = Some(next.clone());
-    Some(next)
-}
-
-/// `owner`: whether an account here owns the game, by the keychain (`Launcher::owner`).
-pub(crate) fn play_press(prepared: bool, owner: Option<bool>, busy: bool) -> PlayPress {
-    match (prepared, owner) {
+/// What Play does for the selected version: play it when prepared, prepare it first (from the
+/// player's own Minecraft install) when not, nothing while busy.
+pub(crate) fn play_press(prepared: bool, busy: bool) -> PlayPress {
+    match (prepared, busy) {
         _ if busy => PlayPress::Nothing,
         (true, _) => PlayPress::Play,
-        (false, Some(true)) => PlayPress::PrepareThenPlay,
-        (false, _) => PlayPress::Nothing,
+        (false, _) => PlayPress::PrepareThenPlay,
     }
 }
 
 /// What Play's button says for `press`, so its label is what a click does: "Prepare & play"
-/// when it prepares first, "Sign in to play" when no account here owns the game (it does
-/// nothing then), "Play" otherwise (dimmed while the keychain is still being read).
-pub(crate) fn play_label(press: PlayPress, owner: Option<bool>) -> &'static str {
-    match (press, owner) {
-        (PlayPress::PrepareThenPlay, _) => "Prepare & play",
-        (PlayPress::Nothing, Some(false)) => "Sign in to play",
+/// when it prepares first, "Play" otherwise (dimmed while busy).
+pub(crate) fn play_label(press: PlayPress) -> &'static str {
+    match press {
+        PlayPress::PrepareThenPlay => "Prepare & play",
         _ => "Play",
     }
 }
@@ -614,7 +566,7 @@ pub(crate) fn play_label(press: PlayPress, owner: Option<bool>) -> &'static str 
 /// code, a pack's Play) starts it now: only when Play would play. Never while a preparation runs:
 /// the game would open on half-written files.
 pub(crate) fn starts_now(prepared: bool, preparing: bool, running: bool) -> bool {
-    play_press(prepared, None, preparing || running) == PlayPress::Play
+    play_press(prepared, preparing || running) == PlayPress::Play
 }
 
 /// How the launcher's single running or starting game relates to the instance shown on Home.

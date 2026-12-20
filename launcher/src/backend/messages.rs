@@ -27,18 +27,9 @@ pub enum Msg {
     LauncherUpdated(Result<Option<Staged>, String>),
     /// `reuse_prepared_everywhere` prepared these versions.
     Reused(Vec<(String, String)>),
-    /// None when secrets are kept in the OS keychain, else what to say: they last only until
-    /// the launcher closes, and why.
-    Keychain(Option<String>),
-    /// Whether an account in the launcher owned the game at its last check (the owner gate).
-    Owner(bool),
-    /// Credential-free result from a background account operation.
-    AccountStatus(String, u64, crate::account::session::Status),
-    AccountProgress(String, u64, crate::account::session::Phase),
     AccountHead(String, Option<String>, Option<Vec<[u8; 4]>>, bool),
-    AccountRemoved(String, u64, Result<bool, String>),
-    /// The owner gate's answer for the game about to start: the selected account's session
-    /// file (none = offline) and why it plays offline, if it does.
+    /// The offline profile's session for the game about to start: its name and look in the
+    /// environment (never a Microsoft session file).
     Session(Result<Option<crate::account::GameSession>, crate::account::NoOwner>),
     JarConsent {
         jars: Vec<horizon_platform::mod_package::manifest::JarRef>,

@@ -341,7 +341,9 @@ fn refresh(service: &Service, account: &account::Account, trip: &mut Trip) -> Re
         &account.uuid,
         &mut trip.session,
         &mut trip.saved,
-        |id| account::session::join_server(&account.uuid, id),
+        |_id| {
+            Err("Cosmetics sync isn't available for the offline profile.".to_string())
+        },
     )
 }
 
@@ -850,7 +852,6 @@ impl Launcher {
             self.shop.preview();
         }
         self.accounts.accounts.push(account.clone());
-        self.owner = Some(true);
         self.wardrobe = Some(Wardrobe {
             uuid: account.uuid.clone(),
             saved,
@@ -1329,30 +1330,18 @@ impl Launcher {
         ))
     }
 
-    /// No Microsoft account selected: the way to sign in (the Wardrobe's and the Shop's).
-    fn wardrobe_sign_in(&self, cx: &mut Context<Self>) -> Div {
-        let t = self.theme;
-        let sign_in = button(
-            "wardrobe-sign-in",
-            "Sign in with Microsoft",
-            Kind::Primary,
-            &t,
-        )
-        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-            this.go(Page::Settings);
-            this.start_sign_in();
-            cx.notify();
-        }));
+    /// Horizon Offline: cosmetics syncing needs a Microsoft account, so there is no sign-in.
+    fn wardrobe_sign_in(&self, _cx: &mut Context<Self>) -> Div {
         glass::plate(radius::PANEL)
             .flex()
             .items_center()
-            .justify_between()
             .gap(px(16.))
             .p(px(24.))
             .child(
-                ui::text(15., FontWeight::MEDIUM, ink::FULL).child(tr("Sign in to use cosmetics.")),
+                ui::text(15., FontWeight::MEDIUM, ink::FULL).child(tr(
+                    "Cosmetics syncing needs a Microsoft account; Horizon Offline plays without one.",
+                )),
             )
-            .child(sign_in)
     }
 
     /// Sets whether the pointer turns the view, for its hand.

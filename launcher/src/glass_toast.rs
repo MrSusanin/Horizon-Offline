@@ -77,7 +77,7 @@ impl Launcher {
     /// look has no top bar line, so it always floats there, on its own plate.
     pub(super) fn toast_float(&self) -> Option<Div> {
         let t = self.theme;
-        let covered = self.asking_consent() || self.asking_owner();
+        let covered = self.asking_consent();
         if t.glass && self.window_width >= 1280. && !covered {
             return None;
         }

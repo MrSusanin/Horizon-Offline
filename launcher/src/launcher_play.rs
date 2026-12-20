@@ -475,8 +475,9 @@ impl Launcher {
         horizon_launcher::mojang::CANCEL.store(false, Ordering::Relaxed);
         let minecraft = self
             .settings
-            .minecraft_dir
+            .minecraft_jar
             .clone()
+            .or_else(|| self.settings.minecraft_dir.clone())
             .unwrap_or_else(|| horizon_platform::prepare::artifacts::minecraft_dir(None));
         self.prepare_log.clear();
         self.prepare_error = None;
@@ -822,7 +823,6 @@ impl Launcher {
                     let _ = mods_tx.send(mods_page::Event::AutoUpdated(lines));
                 }
             }
-            say("reading the sign-in", tr("Reading the sign-in…"));
             let session = if horizon_launcher::developer_offline::enabled(&tag) {
                 Ok(None)
             } else {
@@ -848,104 +848,26 @@ impl Launcher {
             .request(&self.accounts.accounts, resources, &self.tx);
     }
 
-    pub(crate) fn begin_auth_job(&mut self, uuid: &str) -> Option<u64> {
-        if self.auth_busy.contains_key(uuid) {
-            return None;
-        }
-        self.auth_next += 1;
-        self.auth_busy.insert(uuid.into(), self.auth_next);
-        self.auth_progress
-            .insert(uuid.into(), account::session::Phase::Queued);
-        Some(self.auth_next)
-    }
-
-    /// Only workers read the keychain or contact authentication services. Cached public status
-    /// keeps drawing independent of keychain prompts, network timeouts and refresh operations.
-    pub(crate) fn load_auth_statuses(&mut self, renew_due: bool) {
-        self.auth_checked = Some(Instant::now());
-        for account in self.accounts.accounts.clone() {
-            let Some(generation) = self.begin_auth_job(&account.uuid) else {
-                continue;
-            };
-            let tx = self.tx.clone();
-            std::thread::spawn(move || {
-                let progress = |phase| {
-                    let _ = tx.send(Msg::AccountProgress(
-                        account.uuid.clone(),
-                        generation,
-                        phase,
-                    ));
-                };
-                progress(account::session::Phase::Keychain);
-                let store = account::store();
-                let mut status =
-                    account::session::status_with_progress(store, &account.uuid, &progress);
-                if renew_due && status.state == account::session::State::NeedsRefresh {
-                    if let Ok(renewed) =
-                        account::session::refresh_with_progress(&account.uuid, &progress)
-                    {
-                        status = renewed;
-                    }
+    /// Picks a Minecraft 26.3 client jar to prepare from; preparing checks it is the right one.
+    pub(crate) fn choose_jar(&mut self, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Choose".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(mut paths))) = paths.await {
+                if let Some(path) = paths.pop() {
+                    let _ = this.update(cx, |this, cx| {
+                        this.settings.minecraft_jar = Some(path);
+                        this.save_settings();
+                        cx.notify();
+                    });
                 }
-                let _ = tx.send(Msg::AccountStatus(account.uuid, generation, status));
-            });
-        }
-    }
-
-    pub(crate) fn refresh_account(&mut self, uuid: String) {
-        let Some(generation) = self.begin_auth_job(&uuid) else {
-            return;
-        };
-        let tx = self.tx.clone();
-        std::thread::spawn(move || {
-            let progress = |phase| {
-                let _ = tx.send(Msg::AccountProgress(uuid.clone(), generation, phase));
-            };
-            progress(account::session::Phase::Keychain);
-            if let Ok(status) = account::session::refresh_with_progress(&uuid, &progress) {
-                let _ = tx.send(Msg::AccountStatus(uuid, generation, status));
-            } else {
-                // It may have been removed through the CLI while this window was open.
-                let _ = tx.send(Msg::AccountRemoved(
-                    uuid,
-                    generation,
-                    Ok(Accounts::load().has_owner(account::store())),
-                ));
             }
-        });
-    }
-
-    /// Generic Add account and targeted re-sign-in share the launcher-owned device-code flow.
-    pub(crate) fn start_sign_in(&mut self) {
-        self.begin_sign_in(None);
-    }
-
-    pub(crate) fn re_sign_in(&mut self, uuid: &str) {
-        if let Some(account) = self.accounts.find(uuid).cloned() {
-            self.begin_sign_in(Some(account));
-        }
-    }
-
-    pub(crate) fn begin_sign_in(&mut self, target: Option<account::Account>) {
-        self.cancel_sign_in();
-        // The code page offers a private window: find the default browser meanwhile.
-        std::thread::spawn(|| {
-            horizon_launcher::private_window::detected();
-        });
-        self.sign_in = Some(match &target {
-            Some(account) => SignIn::start_for(account.clone()),
-            None => SignIn::start(),
-        });
-        self.sign_in_target = target;
-        self.sign_in_state = Some(SignInState::Starting);
-    }
-
-    pub(crate) fn cancel_sign_in(&mut self) {
-        if let Some(old) = self.sign_in.take() {
-            old.cancel();
-        }
-        self.sign_in_state = None;
-        self.sign_in_target = None;
+        })
+        .detach();
     }
 
     pub(crate) fn choose_folder(&mut self, cx: &mut Context<Self>) {

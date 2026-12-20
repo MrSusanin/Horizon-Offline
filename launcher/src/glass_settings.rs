@@ -16,7 +16,7 @@ use horizon_theme::glass::{ink, radius};
 const SECTIONS: [(&str, &str); 10] = [
     ("General", "sliders-horizontal"),
     ("Appearance", "color-picker"),
-    ("Accounts", "user"),
+    ("Profile", "user"),
     ("Updates", "refresh"),
     ("Game", "game-controller-01"),
     ("Network", "globe-02"),
@@ -47,11 +47,13 @@ const INDEX: [&[&str]; 10] = [
         "Light",
     ],
     &[
-        "Microsoft account",
-        "Sign in with Microsoft",
-        "Sign out",
-        "Play as",
+        "Profile",
+        "Player name",
+        "Nickname",
         "Skin",
+        "Cape",
+        "Classic",
+        "Slim",
     ],
     &[
         "Install new versions automatically",

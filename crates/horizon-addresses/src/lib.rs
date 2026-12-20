@@ -25,11 +25,11 @@ pub const OFFICIAL_SERVER_STATUS: &str = "play.playhorizon.dev:24454";
 
 /// Horizon's website, where the launcher is downloaded: the game started without its prepared
 /// files sends the player there.
-pub const WEBSITE: &str = "https://playhorizon.dev";
+pub const WEBSITE: &str = "https://github.com/MrSusanin/Horizon-Offline";
 
 /// The launcher's download page, named when the game refuses a folder the launcher never
 /// registered (a launcher too old to register it).
-pub const LAUNCHER_DOWNLOAD: &str = "https://playhorizon.dev/download";
+pub const LAUNCHER_DOWNLOAD: &str = "https://github.com/MrSusanin/Horizon-Offline/releases/latest";
 
 /// Minecraft's product links, offered by the official build's Mods screen.
 pub const MINECRAFT_WEBSITE: &str = "https://minecraft.net";
@@ -40,10 +40,10 @@ pub const HORIZON_GITHUB_REPO: &str = "horizon-rust/horizon";
 
 /// Horizon's license and issue tracker, offered by the official build's Mods screen.
 pub const LICENSE: &str = "https://github.com/horizon-rust/horizon/blob/main/LICENSE";
-pub const ISSUES: &str = "https://github.com/horizon-rust/horizon/issues";
+pub const ISSUES: &str = "https://github.com/MrSusanin/Horizon-Offline/issues";
 /// The launcher's README, linked from its settings.
 pub const LAUNCHER_README: &str =
-    "https://github.com/horizon-rust/horizon/blob/main/launcher/README.md";
+    "https://github.com/MrSusanin/Horizon-Offline/blob/main/README.md";
 
 /// Modpack file hosts, including GitHub's release redirects and the loader's Maven repository.
 /// The launcher and porting CLI pass this policy to the platform's checked downloader.
@@ -89,7 +89,7 @@ pub const HOSTING_PARTNER: &str = "https://my.sculkhosting.com/ref/horizon";
 pub const SHOP: &str = "https://playhorizon.dev/shop";
 
 /// The official launcher installer's product home.
-pub const LAUNCHER_ABOUT: &str = "https://playhorizon.dev";
+pub const LAUNCHER_ABOUT: &str = "https://github.com/MrSusanin/Horizon-Offline";
 
 /// Cargo's canonical source identity for the crates.io registry.
 pub const CARGO_CRATES_IO_SOURCE: &str = "registry+https://github.com/rust-lang/crates.io-index";

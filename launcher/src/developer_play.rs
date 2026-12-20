@@ -1,4 +1,5 @@
-//! Applying account or unsigned-developer sessions to GUI Play.
+//! Starting the game from the GUI Play button: the offline profile's session (never a
+//! session file in this fork: the game plays offline under the profile's name and look).
 use super::*;
 
 impl Launcher {
@@ -6,18 +7,12 @@ impl Launcher {
         &mut self,
         session: std::result::Result<Option<account::GameSession>, account::NoOwner>,
     ) {
-        self.load_auth_statuses(false);
         if let Some(tag) = self.starting_client.take() {
             let instance_id = self.starting_instance.take();
             let mut cmd = backend::client_command(&tag);
             let pass = match session {
                 Ok(pass) => pass,
                 Err(refused) => {
-                    // A keyring that didn't answer isn't a missing owner (#12179).
-                    if refused.keyring.is_none() {
-                        self.owner = Some(false);
-                        self.owner_screen_open = true;
-                    }
                     self.client_error = Some(refused.in_window());
                     self.starting_pack = None;
                     self.joining = None;
@@ -26,18 +21,15 @@ impl Launcher {
                 }
             };
             if let Some(account::GameSession { file, offline, env }) = pass {
-                self.owner = Some(true);
                 if let Some(file) = file {
                     cmd.arg("--session-file").arg(file);
                 }
                 cmd.envs(env);
-                // Still play, offline, and say why.
                 if let Some(e) = offline {
                     self.client_error = Some(format!("Playing offline: {e}"));
-                } else if let Some(e) = account::take_unsaved() {
-                    self.client_error = Some(e);
                 }
             } else {
+                // The unsigned developer game: single-player only, no account features.
                 if let Err(error) = horizon_launcher::developer_offline::require_capability(&tag) {
                     self.client_error = Some(error);
                     self.starting_pack = None;
@@ -71,7 +63,6 @@ impl Launcher {
                     self.client_error = Some(e);
                     self.joining = None;
                     self.quick_play = None;
-                    account::discard_unread_sessions();
                     return;
                 }
             };

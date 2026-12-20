@@ -23,9 +23,7 @@ const NOT_TOOLS: &[&str] = &[
     "mods update-github",
     "play",
     "server",
-    "account sign-in",
     "account list",
-    "account session",
 ];
 
 /// Commands that delete the player's things: their tools need `confirm: true`.
@@ -34,7 +32,6 @@ pub const DESTRUCTIVE: &[&str] = &[
     "modpack remove",
     "mods remove",
     "servers forget",
-    "account sign-out",
     "data delete",
     "worlds delete",
     "multiplayer remove",
@@ -322,11 +319,9 @@ fn session_tool(words: &str) -> &'static str {
     match words {
         "play" => "`play` (its `arg` needs `confirm: true`), then the `game_*` tools",
         "server" => "`server`, `server_command`, `server_log`, `server_stop`",
-        "account sign-in" => "`account_sign_in`",
         "account list" => "`account_list`",
         "mcp" => "none: this command is the MCP server",
         "agent-config" => "none: it prints how to connect a client to `mcp`",
-        "account session" => "none: the game's own session handoff",
         _ => "none: the player's switch",
     }
 }

@@ -126,28 +126,12 @@ impl Launcher {
         let left = self.download_left();
         let steps = self.preparing.then(|| self.steps(&version, left));
 
-        // Not prepared: an owner can have Horizon download Minecraft from Mojang; without an
-        // owner there is nothing to play, so signing in comes first.
-        let first = (!prepared && !self.preparing)
-            .then_some(self.owner)
-            .flatten();
-        // No launcher folder with Minecraft on this computer: an owner needs none.
-        let no_install = self.settings.minecraft_dir.is_none();
-        let resources_value = match first {
-            _ if self.preparing => tr("Preparing…").to_string(),
-            Some(true) if no_install => trf(
-                "Not prepared. Play downloads Minecraft {version} from Mojang for your account and prepares it.",
-                &[("version", &version)],
-            ),
-            Some(true) => trf(
-                "Not prepared. Horizon can download Minecraft {version} from Mojang for your account, or use your own install.",
-                &[("version", &version)],
-            ),
-            Some(false) => trf(
-                "Not prepared. Sign in with the Microsoft account that owns Minecraft {version} first.",
-                &[("version", &version)],
-            ),
-            None => backend::resources_summary(prepared, !silent, &version),
+        // No Microsoft account: Minecraft comes from the player's own install (found in another
+        // launcher's folder, or a jar picked in Settings), never downloaded from Mojang.
+        let resources_value = if self.preparing {
+            "Preparing...".to_string()
+        } else {
+            backend::resources_summary(prepared, !silent, &version)
         };
         let mut prepare = button(
             "prepare",
@@ -167,59 +151,11 @@ impl Launcher {
                 cx.notify();
             }));
         }
-        let prepare = match first {
-            Some(true) if no_install => div().child(
-                button(
-                    "prepare-download",
-                    "Download and prepare",
-                    Kind::Secondary,
-                    &t,
-                )
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                    this.prepare(backend::MinecraftFrom::Mojang);
-                    cx.notify();
-                })),
-            ),
-            Some(true) => div()
-                .flex()
-                .gap(px(8.))
-                .child(
-                    button("prepare-install", "From my install", Kind::Ghost, &t).on_click(
-                        cx.listener(|this, _: &ClickEvent, _, cx| {
-                            this.prepare(backend::MinecraftFrom::Install);
-                            cx.notify();
-                        }),
-                    ),
-                )
-                .child(
-                    button(
-                        "prepare-download",
-                        "Download and prepare",
-                        Kind::Secondary,
-                        &t,
-                    )
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.prepare(backend::MinecraftFrom::Mojang);
-                        cx.notify();
-                    })),
-                ),
-            Some(false) => div().child(microsoft::sign_in_button("prepare-sign-in", &t).on_click(
-                cx.listener(|this, _: &ClickEvent, _, cx| {
-                    this.sign_in_to_play();
-                    cx.notify();
-                }),
-            )),
-            None => div().child(prepare),
-        };
-        let owner = self.owner == Some(true);
+        let prepare = div().child(prepare);
         let minecraft = self.settings.minecraft_dir.as_deref().map_or_else(
             || {
                 div()
-                    .child(if owner {
-                        tr("None needed: Horizon downloads Minecraft from Mojang for your account.")
-                    } else {
-                        tr("Not found. Choose the folder where your launcher keeps Minecraft.")
-                    })
+                    .child(tr("Not found. Choose the folder where your launcher keeps Minecraft, or pick the 26.3.jar."))
                     .into_any_element()
             },
             |p| {
@@ -275,53 +211,46 @@ impl Launcher {
                         .into_any_element(),
                 ),
                 &t,
+            ))
+                .child(index_row(
+                4,
+                tr("Minecraft jar"),
+                Some(
+                    div()
+                        .child(self.settings.minecraft_jar.as_deref().map_or_else(
+                            || {
+                                tr("Found by itself in your launcher's folder, or pick the 26.3.jar file.")
+                                    .to_string()
+                            },
+                            short,
+                        ))
+                        .into_any_element(),
+                ),
+                Some(
+                    div()
+                        .flex()
+                        .gap(px(8.))
+                        .when(self.settings.minecraft_jar.is_some(), |d| {
+                            d.child(
+                                button("auto-jar", "Automatic", Kind::Ghost, &t).on_click(
+                                    cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.settings.minecraft_jar = None;
+                                        this.save_settings();
+                                        cx.notify();
+                                    }),
+                                ),
+                            )
+                        })
+                        .child(
+                            button("choose-jar", "Choose jar…", Kind::Ghost, &t).on_click(
+                                cx.listener(|this, _: &ClickEvent, _, cx| this.choose_jar(cx)),
+                            ),
+                        )
+                        .into_any_element(),
+                ),
+                &t,
             )),
         };
-        // The top bar shows who plays; a row only when there is something to do about it: no
-        // account that owns the game (Play needs one), or offline. The glass look's top bar has
-        // Sign in with Microsoft and says Offline itself.
-        if !t.glass {
-            if self.owner == Some(false) {
-                rows = rows.child(index_row(
-                    5,
-                    tr("Microsoft account"),
-                    Some(
-                        div()
-                            .child(format!("{}.", tr(account::NEEDS_OWNER)))
-                            .into_any_element(),
-                    ),
-                    Some(
-                        microsoft::sign_in_button("gate-sign-in", &t)
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                                this.sign_in_to_play();
-                                cx.notify();
-                            }))
-                            .into_any_element(),
-                    ),
-                    &t,
-                ));
-            } else if self.accounts.selected().is_none() && account::client_id().is_some() {
-                rows = rows.child(index_row(
-                    5,
-                    tr("Playing offline"),
-                    Some(
-                        div()
-                            .child(tr("Online servers need a Microsoft account."))
-                            .into_any_element(),
-                    ),
-                    Some(
-                        button("accounts", "Accounts…", Kind::Ghost, &t)
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                                this.go(Page::Settings);
-                                cx.notify();
-                            }))
-                            .into_any_element(),
-                    ),
-                    &t,
-                ));
-            }
-        }
-
         // The glass look's head (the mockup's `HomeView`) replaces the banner; the preparation's
         // steps stay right under it, where the player looks after pressing Play.
         let banner = if t.glass {
@@ -479,18 +408,8 @@ impl Launcher {
                     },
                 ))
             }),
-            Some(PrepareFix::Mojang(tag)) => Some(
-                button(
-                    "prepare-mojang",
-                    "Download from Mojang",
-                    Kind::Secondary,
-                    &t,
-                )
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.prepare_version(tag.clone(), backend::MinecraftFrom::Mojang);
-                    cx.notify();
-                })),
-            ),
+            // Horizon Offline cannot download from Mojang: no such offer.
+            Some(PrepareFix::Mojang(_)) => None,
             None => None,
         };
         Some(if t.glass {

@@ -26,7 +26,7 @@ impl Launcher {
                 ),
             );
         }
-        // A signed-in account shows its face (its skin, else its UUID's default).
+        // The offline profile shows its face (the default skin of its UUID).
         let (name, how) = self.who_plays();
         let face = self.accounts.selected().map(|a| a.uuid.clone());
         let picture = match face {
@@ -66,22 +66,11 @@ impl Launcher {
                             .child(how),
                     ),
             )
-            .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
-                if this.closed_by_this_press(event) {
-                    return;
-                }
-                this.account_menu = !this.account_menu;
-                if this.account_menu {
-                    // Who can play may have changed elsewhere since the window opened.
-                    this.accounts = Accounts::load();
-                    this.load_profile_heads();
-                }
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.go(Page::Settings);
                 cx.notify();
             }));
-        let account = div()
-            .relative()
-            .child(account)
-            .children(self.account_menu(cx));
+        let account = div().relative().child(account);
         let settings = shell::icon_button(
             "nav-Settings",
             "sliders",

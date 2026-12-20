@@ -120,27 +120,11 @@ enum ServersCmd {
 }
 #[derive(Subcommand)]
 enum AccountCmd {
-    /// The signed-in accounts and which one plays
+    /// The offline profile and the name that plays (there are no Microsoft accounts)
     List,
-    /// Sign in with a Microsoft account in your browser (device code). Play needs one that owns
-    /// Minecraft: Java Edition
-    SignIn {
-        /// Sign this account (name or UUID) in again: another Microsoft account is refused and
-        /// who plays stays the same
-        #[arg(long = "for")]
-        target: Option<String>,
-    },
-    /// Renew an account's session now, even when its access token is still fresh
-    Refresh { who: String },
-    /// Renew an account's session for a game already running: prints the read-once session file
-    /// it hands over (`--json`: {"session_file"} or {"authentication"} when it can't)
-    Session { who: String },
-    /// Sign out: the account's tokens leave the keychain (and the secrets file, where it kept them)
-    SignOut {
-        /// Its name or UUID
-        who: String,
-    },
-    /// Play as this account
+    /// Rename the offline profile: 3 to 16 letters, digits or _
+    Rename { name: String },
+    /// Play as this profile (there is one offline profile)
     Select { who: String },
 }
 
@@ -1491,7 +1475,13 @@ fn execute(command: Cmd, as_json: bool) -> Result<i32, String> {
                 None => selected.resolve_version(version.as_deref())?,
                 Some(_) => backend::resolve_version(version.as_deref())?,
             };
-            let minecraft = backend::minecraft_dir(minecraft)?;
+            let minecraft = match minecraft {
+                Some(path) => path,
+                None => match backend::Settings::load().minecraft_jar {
+                    Some(jar) => jar,
+                    None => backend::minecraft_dir(None)?,
+                },
+            };
             let from = if download {
                 backend::MinecraftFrom::Mojang
             } else {
@@ -1551,9 +1541,6 @@ fn execute(command: Cmd, as_json: bool) -> Result<i32, String> {
                 });
                 let mut cmd =
                     backend::java_game(&instance, server.as_deref(), &|line| eprintln!("{line}"))?;
-                if let Some(e) = account::take_unsaved() {
-                    eprintln!("{e}");
-                }
                 cmd.args(arg);
                 let vars = instance.vars(cmd.get_program());
                 cmd.envs(vars.iter().map(|(k, v)| (k, v)));
@@ -1566,23 +1553,10 @@ fn execute(command: Cmd, as_json: bool) -> Result<i32, String> {
                 after_exit(&instance, &vars);
                 return played;
             }
-            // Who plays this launch only.
-            let who = match account {
-                Some(who) => Some(
-                    Accounts::load()
-                        .find(&who)
-                        .ok_or_else(|| {
-                            format!("No signed-in account {who}. See `horizon-launcher account`.")
-                        })?
-                        .uuid
-                        .clone(),
-                ),
-                None => None,
-            };
-            let mut cmd = backend::client_as(
-                &instance.resolve_version(version.as_deref())?,
-                who.as_deref(),
-            )?;
+            // Horizon Offline plays under the offline profile's own name; `--account` is
+            // accepted for compatibility and ignored.
+            let _ = account;
+            let mut cmd = backend::client_as(&instance.resolve_version(version.as_deref())?, None)?;
             instances::apply(&mut cmd, &instance)?;
             if let Some(code) = join {
                 backend::join_friend(&mut cmd, &code)?;
@@ -1998,145 +1972,63 @@ fn update(check: bool, as_json: bool) -> Result<(), String> {
     }
     Ok(())
 }
-/// `account …`: names and UUIDs only; tokens are never printed.
+/// `account вЂ¦`: names and UUIDs only; tokens are never printed.
 fn account_command(action: AccountCmd, as_json: bool) -> Result<(), String> {
     let mut accounts = Accounts::load();
-    let find = |accounts: &Accounts, who: &str| {
-        accounts
-            .find(who)
-            .cloned()
-            .ok_or_else(|| format!("No signed-in account {who}. See `horizon-launcher account`."))
-    };
     match action {
         AccountCmd::List => {
+            let name = accounts.name();
+            let uuid = accounts
+                .selected()
+                .map(|a| a.uuid.clone())
+                .unwrap_or_default();
             if as_json {
                 json(serde_json::json!({
+                    "profile": { "name": name, "uuid": uuid },
                     "accounts": accounts.accounts.iter().map(|a| serde_json::json!({
                         "name": a.name, "uuid": a.uuid,
                         "selected": accounts.selected.as_ref() == Some(&a.uuid),
-                        "authentication": account::session::status(account::store(), &a.uuid),
                     })).collect::<Vec<_>>(),
-                    "sign_in_configured": account::client_id().is_some(),
-                    "owner": accounts.has_owner(account::store()),
+                    "offline": true,
+                    "sign_in_configured": false,
                 }));
-            } else if accounts.accounts.is_empty() {
-                println!(
-                    "No Microsoft account signed in. Play needs one that owns Minecraft: Java \
-                     Edition: horizon-launcher account sign-in"
-                );
             } else {
-                for a in &accounts.accounts {
-                    let mark = if accounts.selected.as_ref() == Some(&a.uuid) {
-                        "*"
-                    } else {
-                        " "
-                    };
-                    let status = account::session::status(account::store(), &a.uuid);
-                    // Why it couldn't be checked (a keyring that didn't answer, #12179).
-                    let why = match status.state {
-                        account::session::State::Retry => format!(": {}", status.message),
-                        _ => String::new(),
-                    };
-                    println!("{mark} {}  {}  {}{why}", a.name, a.uuid, status.label());
-                }
-                if !accounts.has_owner(account::store()) {
-                    println!(
-                        "{} {}",
-                        account::NoOwner::default(),
-                        tr(backend::SIGN_IN_HINT)
-                    );
-                }
+                println!("* {name}  {uuid}  offline profile");
             }
         }
-        AccountCmd::Refresh { who } => {
-            let status = account::session::refresh(&who)?;
-            if as_json {
-                json(serde_json::to_value(&status).map_err(|e| e.to_string())?);
-            } else if status.state != account::session::State::Ready {
-                return Err(format!("{}: {}", status.label(), status.message));
-            } else {
-                println!("{}: {}", status.label(), status.message);
-            }
-        }
-        AccountCmd::Session { who } => {
-            let dir = backend::game_home().join("sessions");
-            match (account::session::renew_for_game(&dir, &who), as_json) {
-                (Ok(file), true) => json(serde_json::json!({ "session_file": file })),
-                (Ok(file), false) => println!("{}", file.display()),
-                (Err(status), true) => json(serde_json::json!({ "authentication": status })),
-                (Err(status), false) => return Err(status.message),
-            }
-        }
-        AccountCmd::SignIn { target: Some(who) } => {
-            let a = find(&accounts, &who)?;
-            let sign_in = account::SignIn::start_for(a.clone());
-            let mut shown = false;
-            let signed_in = loop {
-                match sign_in.state() {
-                    account::SignInState::Code(code) if !shown => {
-                        shown = true;
-                        if as_json {
-                            json(serde_json::json!({
-                                "link": code.verification_uri,
-                                "code": code.user_code,
-                            }));
-                        } else {
-                            eprintln!(
-                                "To sign {} in again, open {} in a browser and enter the code {}",
-                                a.name, code.verification_uri, code.user_code
-                            );
-                        }
-                    }
-                    account::SignInState::Done(result) => break result?,
-                    _ => {}
-                }
-                std::thread::sleep(std::time::Duration::from_millis(200));
-            };
-            if as_json {
-                json(serde_json::json!({ "signed_in": signed_in.uuid }));
-            } else {
-                println!("Signed in as {} again.", signed_in.name);
-            }
-        }
-        AccountCmd::SignIn { target: None } => {
-            let client_id = account::client_id().ok_or(account::NOT_CONFIGURED)?;
-            let ep = account::Endpoints::live();
-            let code = account::device_code(&ep, &client_id)?;
-            eprintln!(
-                "To sign in, open {} in a browser and enter the code {}",
-                code.verification_uri, code.user_code
-            );
-            let ms = account::wait_for_sign_in(&ep, &client_id, &code, &|| false)?;
-            let (signed_in, secrets) = account::finish_sign_in(&ep, ms)?;
-            accounts.add(account::store(), signed_in.clone(), &secrets)?;
+        AccountCmd::Rename { name } => {
+            accounts.rename(&name)?;
             accounts.save()?;
-            println!("Signed in as {}.", signed_in.name);
-            if let Some(said) = account::no_keychain() {
-                eprintln!("{said}");
+            if as_json {
+                json(serde_json::json!({ "name": accounts.name() }));
+            } else {
+                println!("The offline profile is now {}.", accounts.name());
             }
-        }
-        AccountCmd::SignOut { who } => {
-            let a = find(&accounts, &who)?;
-            accounts.remove(account::store(), &a.uuid)?;
-            accounts.save()?;
-            println!("Signed out {}.", a.name);
         }
         AccountCmd::Select { who } => {
-            let a = find(&accounts, &who)?;
+            let a = accounts
+                .find(&who)
+                .cloned()
+                .ok_or_else(|| format!("No profile {who}. See `horizon-launcher account`."))?;
             accounts.play_as(&a.uuid)?;
             accounts.save()?;
-            println!("The game plays as {}.", a.name);
+            if as_json {
+                json(serde_json::json!({ "selected": a.name }));
+            } else {
+                println!("The game plays as {}.", a.name);
+            }
         }
     }
     Ok(())
 }
+
 /// What a bug report says first when a newer launcher is out (#18631).
 fn old_launcher_note() -> Option<String> {
     use horizon_launcher::bug_report;
     bug_report::old_launcher_note(backend::VERSION, bug_report::newer_launcher().as_deref())
 }
 
-/// `data`: the same consent as Settings → Data collection.
+/// `data`: the same consent as Settings в†’ Data collection.
 fn data(action: DataCmd, as_json: bool) -> Result<(), String> {
     use horizon_launcher::telemetry;
     let review =
@@ -2467,13 +2359,13 @@ fn mods(action: ModsCmd, as_json: bool) -> Result<(), String> {
                             println!("  {line}");
                         }
                         if let Some(why) = support.reason() {
-                            println!("  {} · {why}", support.label());
+                            println!("  {} В· {why}", support.label());
                         }
                         continue;
                     }
                     let unchecked = p.kind == Kind::Mod && support.installable();
                     println!(
-                        "{}  ({})  {} · {} downloads\n  {}",
+                        "{}  ({})  {} В· {} downloads\n  {}",
                         p.title,
                         p.slug,
                         if unchecked {
@@ -2844,14 +2736,14 @@ fn after_exit(instance: &instances::Instance, vars: &[(&'static str, std::ffi::O
     }
 }
 
-/// `1280x720` (or `1280×720`), or `default` for none.
+/// `1280x720` (or `1280Г—720`), or `default` for none.
 fn parse_window(text: &str) -> Result<Option<(u32, u32)>, String> {
     let text = text.trim();
     if text.eq_ignore_ascii_case("default") {
         return Ok(None);
     }
     let size = text
-        .split_once(['x', 'X', '×'])
+        .split_once(['x', 'X', 'Г—'])
         .and_then(|(w, h)| Some((w.trim().parse().ok()?, h.trim().parse().ok()?)))
         .filter(|&(w, h): &(u32, u32)| (1..=16384).contains(&w) && (1..=16384).contains(&h));
     match size {
@@ -3767,7 +3659,7 @@ mod tests {
     fn documented_headless_hosting_commands_parse() {
         let commands: &[&[&str]] = &[
             &["horizon-launcher", "install", "latest"],
-            &["horizon-launcher", "account", "sign-in"],
+            &["horizon-launcher", "account", "list"],
             &["horizon-launcher", "prepare", "--download"],
             &["horizon-launcher", "servers", "set-up"],
             &[
@@ -4102,7 +3994,7 @@ mod tests {
     #[test]
     fn window_sizes() {
         assert_eq!(parse_window("1280x720"), Ok(Some((1280, 720))));
-        assert_eq!(parse_window(" 1920 × 1080 "), Ok(Some((1920, 1080))));
+        assert_eq!(parse_window(" 1920 Г— 1080 "), Ok(Some((1920, 1080))));
         assert_eq!(parse_window("Default"), Ok(None));
         assert!(parse_window("0x720").is_err());
         assert!(parse_window("big").is_err());

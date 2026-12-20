@@ -173,7 +173,6 @@ impl Launcher {
             hue_area: std::rc::Rc::new(std::cell::Cell::new(None)),
             hue_dragging: false,
             language_menu: false,
-            account_menu: false,
             row_menu: Default::default(),
             rail: Default::default(),
             sheet_tab: Default::default(),
@@ -202,6 +201,11 @@ impl Launcher {
             ),
             proxy_focused: false,
             proxy_focus: cx.focus_handle(),
+            name_input: line_edit::LineEdit::new(Accounts::load().name(), 16, 40),
+            name_focused: false,
+            name_focus: cx.focus_handle(),
+            profile_note: None,
+            skin_seen: None,
             settings,
             settings_save_error: migration_error,
             links: backend::Links::default(),
@@ -223,18 +227,7 @@ impl Launcher {
             palette: None,
             toast_seen: None,
             accounts: Accounts::load(),
-            auth_status: HashMap::new(),
-            auth_progress: HashMap::new(),
             profile_heads: profile_heads::Heads::default(),
-            auth_checked: None,
-            sign_in_target: None,
-            auth_busy: HashMap::new(),
-            auth_next: 0,
-            sign_in: None,
-            sign_in_state: None,
-            keychain: None,
-            owner: None,
-            owner_screen_open: false,
             starting_client: None,
             starting_instance: None,
             pre_launch_stop: None,
@@ -325,14 +318,6 @@ impl Launcher {
         // background install work while it is open.
         if !specimen::wanted() {
             let tx = this.tx.clone();
-            let keychain_tx = this.tx.clone();
-            // Asking the keychain can block (D-Bus), so not on this thread.
-            let accounts = this.accounts.clone();
-            std::thread::spawn(move || {
-                let store = account::store();
-                let _ = keychain_tx.send(Msg::Keychain(account::no_keychain()));
-                let _ = keychain_tx.send(Msg::Owner(accounts.has_owner(store)));
-            });
             std::thread::spawn(move || {
                 let reused = backend::reuse_prepared_everywhere();
                 if !reused.is_empty() {
@@ -340,7 +325,6 @@ impl Launcher {
                 }
             });
             this.load_profile_heads();
-            this.load_auth_statuses(true);
             this.fetch_startup_releases();
             this.mods_auto_update();
             this.fetch_links();
@@ -480,14 +464,8 @@ impl Launcher {
         // The CLI or another window may have changed the accounts: read them again (a small
         // file, once a switch).
         self.accounts = Accounts::load();
-        // Each check reads the keychain (a prompt on macOS): page switches check every account
-        // at most once a minute, and an account added meanwhile at once.
-        if self
-            .auth_checked
-            .is_none_or(|t| t.elapsed() >= Duration::from_secs(60))
-            || (self.accounts.accounts.iter()).any(|a| !self.auth_status.contains_key(&a.uuid))
-        {
-            self.load_auth_statuses(false);
+        if !self.name_focused {
+            self.name_input.set(self.accounts.name());
         }
         self.load_profile_heads();
         // A Turn off question left open isn't still asked the next time Settings opens.
@@ -521,7 +499,6 @@ impl Launcher {
         self.picker.open = false;
         self.language_menu = false;
         self.mods.browse.sort_menu = false;
-        self.account_menu = false;
     }
 
     /// The periodic check: as at startup, the release list (which Stable reads) is refreshed with

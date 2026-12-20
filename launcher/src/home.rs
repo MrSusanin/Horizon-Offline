@@ -302,11 +302,6 @@ impl Launcher {
         };
         match play_press(
             ready,
-            if horizon_launcher::developer_offline::selected() {
-                Some(true)
-            } else {
-                self.owner
-            },
             self.preparing || any_game_active || self.pending_build_import.is_some(),
         ) {
             PlayPress::Nothing => play = disabled(play),
