@@ -43,6 +43,7 @@ Then start it with `horizon-launcher`.
 - **Browse Mods** and the Mods page work as in normal Horizon: content mods install into the instance and update; native code mods are downloaded as source `.hmod` packages and built by the launcher with the official mod SDK for the exact installed build (Horizon's managed Rust toolchain is downloaded on first build). Turning on native code asks for consent first.
 - Mod files come from the registry's GitHub releases; the registry index is read through Horizon's signed registry list.
 - If a mod has no build for your installed Nightly yet, Horizon's official list offers the newest Nightly and its SDK together.
+- **Native mods pinned to an older official build.** A native mod that needs an older Horizon build can be built against that build's official `sdk-<commit>` release: set `HORIZON_OFFLINE_BUILD_REVISION=<40-hex commit>` and point `HORIZON_SDK_BASE` at the official releases (`https://github.com/horizon-rust/horizon/releases/download`), then run `horizon-launcher native-build --instance <name> --version <installed base version> --trust-native-code`. The compiled version (`native-<commit>-…`) uses that SDK's runtime and is selected for the instance; for example Carry On 0.3.0 pins `dd67b76…`, whose SDK is still published on GitHub.
 
 ## Building from source
 
