@@ -1,0 +1,151 @@
+# Horizon Offline Launcher: builds the fork's launcher for Windows (x64, ARM64 optional), Linux and
+# macOS, and publishes it as a GitHub release of this repository. The launcher never updates itself:
+# a new build is installed by running the new installer again. Game builds, their mod SDKs and the
+# mod registry come from Horizon's official signed lists, so mods work exactly as in Horizon.
+name: launcher
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Launcher version (X.Y.Z, e.g. 0.2.999)
+        required: true
+        default: 0.2.999
+      dry_run:
+        description: Build only; do not publish a release
+        type: boolean
+        default: false
+  push:
+    tags: ['launcher@*']
+
+permissions:
+  contents: read
+
+env:
+  HORIZON_TELEMETRY_URL: "off"
+  # Never configured in this fork: there is no Microsoft sign-in at all.
+  HORIZON_MSA_CLIENT_ID: ""
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows
+            os: windows-latest
+            binary: horizon-launcher.exe
+            asset: horizon-launcher-windows-x64.zip
+            rustflags: -C target-feature=+crt-static
+          - name: windows-arm64
+            os: windows-latest
+            target: aarch64-pc-windows-msvc
+            binary: horizon-launcher.exe
+            asset: horizon-launcher-windows-arm64.zip
+            rustflags: -C target-feature=+crt-static
+            optional: true
+          - name: linux
+            os: ubuntu-22.04
+            binary: horizon-launcher
+            asset: horizon-launcher-linux-x86_64.tar.gz
+          - name: macos
+            os: macos-15
+            binary: horizon-launcher
+            asset: horizon-launcher-macos-arm64.zip
+          - name: macos-x64
+            os: macos-15
+            target: x86_64-apple-darwin
+            binary: horizon-launcher
+            asset: horizon-launcher-macos-x64.zip
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.optional == true }}
+    timeout-minutes: 120
+    env:
+      RUSTFLAGS: ${{ matrix.rustflags }}
+    defaults:
+      run:
+        working-directory: launcher
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: launcher
+          key: ${{ matrix.name }}
+      - name: Linux libraries GPUI and gilrs link to
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libfontconfig-dev libvulkan-dev libasound2-dev libudev-dev patchelf
+      - name: Metal shaders at run time without the Metal toolchain
+        if: runner.os == 'macOS'
+        run: |
+          if ! xcrun metal --version > /dev/null 2>&1; then
+            echo "LAUNCHER_FEATURES=gpui_platform/runtime_shaders" >> "$GITHUB_ENV"
+          fi
+      - run: cargo build --release --locked ${LAUNCHER_FEATURES:+--features "$LAUNCHER_FEATURES"} ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
+      - name: Package
+        run: |
+          mkdir -p ../dist
+          out=target/release; [[ -n "${{ matrix.target }}" ]] && out="target/${{ matrix.target }}/release"
+          case "${{ matrix.name }}" in
+            windows*) 7z a -tzip ../dist/${{ matrix.asset }} "./$out/${{ matrix.binary }}" > /dev/null ;;
+            linux) tar -czf ../dist/${{ matrix.asset }} -C "$out" ${{ matrix.binary }} ;;
+            macos*) (cd "$out" && zip -q "$GITHUB_WORKSPACE/dist/${{ matrix.asset }}" ${{ matrix.binary }}) ;;
+          esac
+      # The Windows x64 setup: the same launcher binary under the name its built-in installer
+      # recognizes (launcher/src/installer.rs): run without arguments it installs Horizon Launcher
+      # for the current user and creates the shortcuts.
+      - name: Windows installer
+        if: matrix.name == 'windows'
+        shell: bash
+        run: cp target/release/horizon-launcher.exe ../dist/horizon-launcher-setup.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: dist/${{ matrix.asset }}
+      - uses: actions/upload-artifact@v4
+        if: matrix.name == 'windows'
+        with:
+          name: horizon-launcher-setup.exe
+          path: dist/horizon-launcher-setup.exe
+
+  release:
+    needs: [build]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (github.event_name == 'push' || inputs.dry_run != true) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Version
+        id: version
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+            echo "version=${GITHUB_REF_NAME#launcher@}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
+            echo "tag=launcher@${{ inputs.version }}" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" > /dev/null 2>&1 && gh release delete "$TAG" --yes --cleanup-tag
+          gh release create "$TAG" --target "$GITHUB_SHA" --latest \
+            --title "Horizon Offline Launcher $VERSION" \
+            --notes "Horizon Offline Launcher $VERSION: Horizon without a Microsoft account. Mods, the SDK and the mod registry come from Horizon's official signed lists. Windows: run horizon-launcher-setup.exe (or unpack horizon-launcher-windows-x64.zip)." \
+            dist/* install.ps1 install.sh
