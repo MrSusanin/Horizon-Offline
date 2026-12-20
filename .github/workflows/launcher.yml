@@ -10,7 +10,7 @@ on:
       version:
         description: Launcher version (X.Y.Z, e.g. 0.2.999)
         required: true
-        default: 0.2.999
+        default: 0.2.1000
       dry_run:
         description: Build only; do not publish a release
         type: boolean
@@ -63,6 +63,8 @@ jobs:
     timeout-minutes: 120
     env:
       RUSTFLAGS: ${{ matrix.rustflags }}
+      HORIZON_LAUNCHER_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || '' }}
+      HORIZON_LAUNCHER_TAG: ${{ github.event_name == 'workflow_dispatch' && format('launcher@{0}', inputs.version) || '' }}
     defaults:
       run:
         working-directory: launcher
