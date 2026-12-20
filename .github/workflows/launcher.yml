@@ -10,7 +10,7 @@ on:
       version:
         description: Launcher version (X.Y.Z, e.g. 0.2.999)
         required: true
-        default: 0.2.1000
+        default: 0.2.1001
       dry_run:
         description: Build only; do not publish a release
         type: boolean

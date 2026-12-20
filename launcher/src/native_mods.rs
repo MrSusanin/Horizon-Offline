@@ -873,6 +873,15 @@ fn mismatch(mods: &[Bundle], revision: &str) -> Option<String> {
 }
 
 fn build_revision(base: &str, built_on: Option<&About>) -> Result<String, String> {
+    // Horizon Offline: an explicit build revision lets native mods compile against any official
+    // SDK release (tag `sdk-<revision>`), such as the Horizon build a registry mod pins.
+    if let Some(revision) = std::env::var("HORIZON_OFFLINE_BUILD_REVISION")
+        .ok()
+        .map(|v| v.trim().to_owned())
+        .filter(|v| is_revision(v))
+    {
+        return Ok(revision);
+    }
     built_on.map_or_else(|| revision_of(base), |about| Ok(about.horizon.clone()))
 }
 

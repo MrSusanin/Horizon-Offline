@@ -452,11 +452,13 @@ fn keys_from(snapshot: Option<&crate::dist::Snapshot>) -> Vec<PublicKey> {
     let mut keys = snapshot
         .map(|s| s.roles.releases.clone())
         .unwrap_or_default();
-    keys.extend(
-        horizon_release_sign::sdk_keys_for(crate::backend::REPO)
-            .into_iter()
-            .filter(|k| !built_in.contains(k)),
-    );
+    // Horizon Offline also accepts the release keys built into this launcher
+    // (release-keys.txt), so an official SDK release signed with an earlier key verifies.
+    for key in built_in {
+        if !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
     keys
 }
 
