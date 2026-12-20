@@ -727,7 +727,7 @@ enum Cmd {
         #[arg(long)]
         version: Option<String>,
     },
-    /// Start the client (needs a signed-in Microsoft account that owns Minecraft: Java Edition)
+    /// Start the client offline, under the offline profile's name
     Play {
         /// Allow missing original Java asset/data jars to be downloaded from Modrinth
         #[arg(long)]
@@ -858,7 +858,7 @@ enum Cmd {
     Notes { tag: Option<String> },
     /// Show the website, roadmap and documentation links
     Links,
-    /// Microsoft accounts: list them (the default), sign in, sign out, or pick the one that plays
+    /// The offline profile: list it (the default), rename it, or pick the one that plays
     Account {
         #[command(subcommand)]
         action: Option<AccountCmd>,

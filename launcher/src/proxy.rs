@@ -29,7 +29,68 @@ pub fn spec_for(url: &str) -> Option<String> {
     if horizon_port_pack::net::direct(url) {
         return None;
     }
-    setting().or_else(|| horizon_port_pack::net::env_for(scheme))
+    setting()
+        .or_else(|| horizon_port_pack::net::env_for(scheme))
+        .or_else(system_proxy)
+}
+
+/// The Windows system proxy (Internet Settings: `ProxyEnable` and `ProxyServer`) as an address
+/// the launcher can use, when one is turned on. Browsers and other Windows apps already use it,
+/// so a player behind a local proxy needs no extra setting; off Windows, or with none set, this
+/// is None and requests go direct.
+#[cfg(target_os = "windows")]
+fn system_proxy() -> Option<String> {
+    let key = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Internet Settings")
+        .ok()?;
+    if key.get_value::<u32, _>("ProxyEnable").unwrap_or(0) == 0 {
+        return None;
+    }
+    let server = key.get_value::<String, _>("ProxyServer").ok()?;
+    let server = server.trim();
+    if server.is_empty() {
+        return None;
+    }
+    // Either "host:port" for every scheme, or "http=host:port;https=host:port;socks=host:port".
+    let chosen = if server.contains('=') {
+        let mut https = None;
+        let mut http = None;
+        let mut socks = None;
+        for part in server.split(';') {
+            let Some((scheme, addr)) = part.split_once('=') else {
+                continue;
+            };
+            let addr = addr.trim();
+            if addr.is_empty() {
+                continue;
+            }
+            match scheme.trim().to_ascii_lowercase().as_str() {
+                "https" => https = Some((false, addr.to_string())),
+                "http" => http = Some((false, addr.to_string())),
+                "socks" => socks = Some((true, addr.to_string())),
+                _ => {}
+            }
+        }
+        https.or(http).or(socks)?
+    } else {
+        (false, server.to_string())
+    };
+    let (socks, addr) = chosen;
+    if addr.contains('<') {
+        return None;
+    }
+    if addr.contains("://") {
+        Some(addr)
+    } else if socks {
+        Some(format!("socks5h://{addr}"))
+    } else {
+        Some(format!("http://{addr}"))
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn system_proxy() -> Option<String> {
+    None
 }
 
 /// The proxy to reach `url` through: `spec_for`'s address, read as one.

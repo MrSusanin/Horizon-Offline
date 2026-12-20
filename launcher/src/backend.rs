@@ -945,11 +945,22 @@ fn min_launcher_in(value: Option<&serde_json::Value>) -> Option<String> {
 
 /// The links the releases list carries, or the built-in ones without a list.
 pub fn links() -> Links {
-    release_list()
+    let mut links = release_list()
         .ok()
         .and_then(|snapshot| snapshot.releases().ok().map(|r| r.links.clone()))
         .filter(serde_json::Value::is_object)
-        .map_or_else(Links::default, |links| Links::parse(&links.to_string()))
+        .map_or_else(Links::default, |links| Links::parse(&links.to_string()));
+    // Horizon Offline keeps its own links (launcher/links.json): upstream's community links and
+    // official server belong to the official launcher, not to this fork.
+    let own = Links::default();
+    links.discord = own.discord;
+    links.sponsor = own.sponsor;
+    links.website = own.website;
+    links.roadmap = own.roadmap;
+    links.docs = own.docs;
+    links.official_server = own.official_server;
+    links.official_server_previous = own.official_server_previous;
+    links
 }
 
 /// The launcher's data folder; `HORIZON_LAUNCHER_HOME` overrides it (for tests and scripts).
