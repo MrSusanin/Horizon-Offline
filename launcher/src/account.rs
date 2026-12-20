@@ -9,7 +9,6 @@
 //! profile's name in `HORIZON_PLAYER_NAME`, which makes the game play offline under that name.
 //! The skin/cape are handed over in `HORIZON_OFFLINE_SKIN`, `HORIZON_OFFLINE_SKIN_MODEL` and
 //! `HORIZON_OFFLINE_CAPE`.
-use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -267,7 +266,10 @@ fn migrate_look_files(name: &str, looks: &mut BTreeMap<String, crate::skins::Loo
     if looks.contains_key(&key) {
         return;
     }
-    if let Some((old_key, look)) = looks.iter().find(|(k, _)| k.eq_ignore_ascii_case(&key)).cloned()
+    if let Some((old_key, look)) = looks
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(&key))
+        .map(|(k, l)| (k.clone(), l.clone()))
     {
         looks.remove(&old_key);
         looks.insert(key, look);

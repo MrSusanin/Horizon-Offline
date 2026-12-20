@@ -1,92 +1,59 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/media/readme/title-dark.png">
-    <img src="docs/media/readme/title-light.png" alt="Horizon" width="320">
-  </picture>
-</p>
+# Horizon Offline
 
-<p align="center">
-  <b>Minecraft 26.3, rewritten from scratch in Rust.</b><br>
-  Play on existing worlds and servers.
-</p>
+**Horizon (Minecraft: Java Edition 26.3 rewritten in Rust) without a Microsoft account.** This is a fork of [horizon-rust/horizon](https://github.com/horizon-rust/horizon) whose launcher has no Microsoft sign-in at all and plays offline under a nickname you choose. Game builds, the mod SDK and the mod registry come from Horizon's official signed lists, so mods install and run exactly as in normal Horizon.
 
-<p align="center">
-  <a href="https://playhorizon.dev/download"><img src="docs/media/readme/download-button.png" alt="Download the Horizon launcher for Windows, macOS and Linux" width="400"></a><br>
-  <sub>You need your own copy of Minecraft: Java Edition. Download Horizon only from playhorizon.dev or this repository's <a href="https://github.com/horizon-rust/horizon/releases">Releases</a>. Other sources are not Horizon. See <a href="docs/security.md#official-download-sources">official download sources</a>.</sub>
-</p>
+**Download (Windows):** [horizon-launcher-setup.exe](https://github.com/MrSusanin/Horizon-Offline/releases/latest/download/horizon-launcher-setup.exe) · [horizon-launcher-windows-x64.zip](https://github.com/MrSusanin/Horizon-Offline/releases/latest/download/horizon-launcher-windows-x64.zip) · Linux/macOS: `curl -fsSL https://github.com/MrSusanin/Horizon-Offline/releases/latest/download/install.sh | sh`
 
-<p align="center">
-  <a href="https://playhorizon.dev/docs/install"><b>Install guide</b></a> ·
-  <a href="https://playhorizon.dev/docs/"><b>Docs</b></a> ·
-  <a href="https://playhorizon.dev/mods"><b>Mods</b></a> ·
-  <a href="https://discord.gg/playhorizon"><b>Discord</b></a>
-</p>
+## What it is
 
-<p align="center">
-  <img src="docs/media/readme/hero-lookout.webp" alt="A player's view from a wooden lookout over a village: a friend in diamond armour sneaks at the edge while a creeper flashes white behind her, another friend rides a horse between the houses below, and forest, snowy peaks and the sea run to the horizon" width="100%">
-</p>
+- **No Microsoft account, no sign-in.** The launcher has no OAuth, Xbox Live or Minecraft-services code, no owner gate and no Microsoft token storage. On first start it uses the offline profile `Player`; rename it in Settings → Profile.
+- **Mods work like in normal Horizon.** The launcher installs Horizon's official signed game builds (Nightlies), reads Horizon's official signed mod registry list, and builds native mods with Horizon's official SDK releases for those exact builds. Content mods (`.hmod`), native mods (compiled locally by the launcher), resource packs, shader packs, data packs and modpacks all work as upstream. Browse Mods is not empty: the registry index is read through the signed `dist` list, not through the retired direct index URL.
+- **Your own Minecraft 26.3 files.** There is no download from Mojang. Press **Prepare**: the launcher finds your `26.3.jar` and libraries in the folders of the official launcher, TLauncher, Prism, MultiMC, Modrinth, AstralRinth, ATLauncher, GDLauncher, Dawn, SKLauncher or CurseForge, or pick the folder / the `26.3.jar` yourself (Settings → Play page → Minecraft folder / Minecraft jar, or the folder menu on Home). It needs Java 25, which the launcher finds or downloads.
+- **Your own skin and cape.** Settings → Profile: choose a 64×64 (or 64×32) skin PNG (classic or slim arms) and a 64×32 cape PNG. The game shows the skin on yourself in single player and on servers that send no skin of their own; capes aren't drawn by the game yet.
+- **Offline servers.** Any server with `online-mode=false` works; invite codes (Friends) and LAN too. Online-mode servers (Hypixel and the like) check a Minecraft licence with Mojang and won't accept an offline player.
+- **No self-update.** Upstream launcher builds would bring the Microsoft account back, so this launcher never replaces itself. A new version is installed by running the new installer again; worlds and settings stay.
+- **Updates of the game come from Horizon's signed lists**, the same ones the official launcher uses, so a fresh Nightly or a new mod SDK is offered as soon as Horizon publishes it.
 
-<p align="center">
-  <img src="docs/media/readme/signs.webp" alt="Three wooden signs: 3.5x faster start than modded Java, 38 percent more FPS than Java with Sodium, and a mod API to port your mods to Rust" width="100%">
-</p>
+Not affiliated with Mojang, Microsoft or the Horizon authors. No Minecraft files are included: the game needs your own copy of Minecraft: Java Edition 26.3. Horizon's code is LGPL-3.0-or-later (see `LICENSE`); this fork's source is this repository.
 
-<p align="center">
-  <sub>*Against Java Edition with Sodium, Lithium, FerriteCore and ImmediatelyFast on a Ryzen 7 9800X3D with an RTX 5080. More computers on the <a href="https://playhorizon.dev/benchmarks">benchmarks page</a>.</sub>
-</p>
+## Install
 
-<h2 align="center">What you get</h2>
+### Windows
 
-- **Vanilla Minecraft:** survival, creative and hardcore in every dimension, with the same terrain, mobs, villagers and redstone. Your saves open as they are.
-- **Multiplayer:** play on vanilla and Horizon servers or over LAN, or share your world with friends by invite code. You can [host a server](https://playhorizon.dev/docs/hosting) too.
-- **Mods:** Horizon's own mod system, with mods like zoom and a minimap, and shader packs. Browse the [catalogue](https://playhorizon.dev/mods) or [make a mod](https://playhorizon.dev/docs/make-a-mod).
-- **Beyond vanilla:** terrain up to 1,024 chunks away, HDR, controller support, graphics presets and dynamic lights.
-- **Dedicated server:** Server software for high performance, low memory usage, and near instant startup. See [the server benchmark](docs/performance/server-benchmarks.md).
+1. Download `horizon-launcher-setup.exe` and run it (if Windows says "Windows protected your PC", click **More info → Run anyway**: the file isn't code-signed). It installs for the current user and creates the shortcuts.
+   Or unpack `horizon-launcher-windows-x64.zip` anywhere and run `horizon-launcher.exe`.
+   Or one line in PowerShell: `irm https://github.com/MrSusanin/Horizon-Offline/releases/latest/download/install.ps1 | iex`
+2. **Have Minecraft 26.3.** Start version **26.3** once in any launcher (official, TLauncher, Prism…) until the main menu, so its jar, libraries and assets are on disk.
+3. Open the launcher, press **Play** (or **Prepare**) on the Horizon instance. The first preparation builds textures and sounds from your Minecraft files and takes a few minutes.
+4. Press **Play**.
 
-<h2 align="center">What you need</h2>
+The launcher data folder is the same as Horizon's (`%APPDATA%\horizon-launcher`), so worlds, instances and mods are shared with an official Horizon install.
 
-- **Your own copy of Minecraft: Java Edition.** Horizon ships no Minecraft files. It builds them from the game you bought, so install version 26.3 and start it once.
-- **Windows, macOS or Linux:** Windows on x64 or ARM64, macOS 12 or later, Linux on x86-64.
+### Linux and macOS
 
-<h2 align="center">Made by the Horizon Team</h2>
+```
+curl -fsSL https://github.com/MrSusanin/Horizon-Offline/releases/latest/download/install.sh | sh
+```
 
-<table align="center">
-  <tr>
-    <td align="center" width="140"><a href="https://github.com/kacpherek"><img src="https://github.com/kacpherek.png?size=160" width="80" alt="Kacper"><br><b>Kacper</b></a></td>
-    <td align="center" width="140"><a href="https://github.com/Online5277"><img src="https://github.com/Online5277.png?size=160" width="80" alt="Cosmic"><br><b>Cosmic</b></a></td>
-    <td align="center" width="140"><a href="https://github.com/levzzz5154"><img src="https://github.com/levzzz5154.png?size=160" width="80" alt="levzzz"><br><b>levzzz</b></a></td>
-    <td align="center" width="140"><a href="https://github.com/rdbtCVS"><img src="https://github.com/rdbtCVS.png?size=160" width="80" alt="rdbt"><br><b>rdbt</b></a></td>
-    <td align="center" width="140"><a href="https://github.com/dezer-x"><img src="https://github.com/dezer-x.png?size=160" width="80" alt="Anthony S"><br><b>Anthony S</b></a></td>
-    <td align="center" width="140"><a href="https://github.com/NikitaMGrimm"><img src="https://github.com/NikitaMGrimm.png?size=160" width="80" alt="Nikita"><br><b>Nikita</b></a></td>
-    <td align="center" width="140"><a href="https://github.com/ludovic111"><img src="https://github.com/ludovic111.png?size=160" width="80" alt="Ludovic Marie"><br><b>Ludovic Marie</b></a><br><sub>Founder</sub></td>
-  </tr>
-</table>
+Then start it with `horizon-launcher`.
 
-<p align="center">
-  <sub>and everyone who has contributed</sub><br><br>
-  <a href="https://github.com/horizon-rust/horizon/graphs/contributors">Everyone who has contributed to Horizon</a>
-</p>
+## Mods
 
-<p align="center">
-  <sub>Sponsored by</sub><br><br>
-  <a href="https://blacksmith.sh"><img src="docs/media/readme/blacksmith.png" alt="CI powered by Blacksmith" width="280" align="middle"></a>
-  &nbsp;&nbsp;&nbsp;&nbsp;
-  <a href="https://coderabbit.link/horizon">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/media/readme/coderabbit-dark.png">
-      <source media="(prefers-color-scheme: light)" srcset="docs/media/readme/coderabbit-light.png">
-      <img src="docs/media/readme/coderabbit-light.png" alt="Code reviews by CodeRabbit" width="260" align="middle">
-    </picture>
-  </a>
-</p>
+- **Browse Mods** and the Mods page work as in normal Horizon: content mods install into the instance and update; native code mods are downloaded as source `.hmod` packages and built by the launcher with the official mod SDK for the exact installed build (Horizon's managed Rust toolchain is downloaded on first build). Turning on native code asks for consent first.
+- Mod files come from the registry's GitHub releases; the registry index is read through Horizon's signed registry list.
+- If a mod has no build for your installed Nightly yet, Horizon's official list offers the newest Nightly and its SDK together.
 
-<p align="center">
-  <a href="docs/native-client.md#run-from-a-checkout"><b>Build guide</b></a> ·
-  <a href="docs/README.md"><b>Developer docs</b></a> ·
-  <a href="CONTRIBUTING.md"><b>Contributing</b></a> ·
-  <a href="GOVERNANCE.md"><b>Governance</b></a> ·
-  <a href="https://opencollective.com/horizonrust"><b>Sponsor</b></a>
-</p>
+## Building from source
 
-<sub>Horizon is released under the [GNU LGPL, version 3 or later](LICENSE), for the project's original work. Code merged before the move from MIT stays available under the [MIT licence](LICENSES/MIT.txt). Dependencies keep their own licences, see the [notices](THIRD_PARTY_NOTICES.md). Founded by [Ludovic Marie](https://lu4ovic.com) and built by the Horizon Team and [its contributors](https://github.com/horizon-rust/horizon/graphs/contributors) (GitLab period: [credits](docs/gitlab-period-credits.md)). You can support it on [Open Collective](https://opencollective.com/horizonrust) (fiscally hosted by [Open Source Collective](https://opencollective.com/opensource)), where every income and expense is public.</sub>
+The launcher is a separate Cargo workspace in `launcher/`:
 
-<sub>NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT. Minecraft is a trademark of Mojang Synergies AB; its code and assets belong to Mojang and Microsoft under the [Minecraft EULA](https://www.minecraft.net/en-us/eula).</sub>
+```
+cd launcher
+cargo build --release --locked
+```
+
+Windows needs the Visual Studio C++ build tools and the Windows SDK's `fxc.exe` (present on GitHub's `windows-latest` runners, where `.github/workflows/launcher.yml` builds the releases). Linux needs `libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libfontconfig-dev libvulkan-dev libasound2-dev libudev-dev patchelf`. The fork's releases are built by the `launcher` workflow (manual dispatch with a version, or a `launcher@X.Y.Z` tag).
+
+## Credits
+
+The game and nearly all of the code are [Horizon](https://github.com/horizon-rust/horizon) by Ludovic Marie and the Horizon contributors (LGPL-3.0-or-later, see `LICENSE`). This fork changes the launcher: offline profile instead of Microsoft accounts (`launcher/src/account.rs`, `skins.rs`, `glass_account.rs`), own jar/folder preparation (`launcher/src/sources.rs`, `backend.rs`), no Mojang downloads, no launcher self-update, and the fork's own release workflow. The earlier offline fork by gerdaroot (Horizon Offline Launcher) informed the offline profile and jar-picker behaviour.
