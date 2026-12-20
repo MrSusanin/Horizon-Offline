@@ -1,4 +1,4 @@
-﻿# Runs the launcher's test suite by hand (Linux). Useful after changing the fork's launcher code.
+# Runs the launcher's test suite by hand (Linux). Useful after changing the fork's launcher code.
 name: test
 
 on:
