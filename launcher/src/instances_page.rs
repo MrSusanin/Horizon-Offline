@@ -211,9 +211,10 @@ impl Launcher {
             let tag = self.version_of(&i).cloned();
             let prepared = tag.as_deref().is_some_and(backend::is_prepared);
             let (open, sub) = match i.kind {
-                InstanceKind::Default | InstanceKind::Own => (
-                    self.page == Page::Play && selected.as_ref() == Some(&i.id),
-                    match (&i.java, &tag, &i.version) {
+                InstanceKind::Default | InstanceKind::Own => {
+                    let summary =
+                        crate::instance_mods::mods_summary_cached(&i.home, i.java.is_some());
+                    let build = match (&i.java, &tag, &i.version) {
                         (Some(java), _, _) => java_line(java),
                         (None, None, Some(own)) => {
                             trf("{version} is not installed", &[("version", own)])
@@ -235,8 +236,12 @@ impl Launcher {
                         }
                         (None, Some(tag), Some(_)) => format!("{} · {tag}", tr("Ready")),
                         (None, Some(_), None) => tr("Ready").into(),
-                    },
-                ),
+                    };
+                    (
+                        self.page == Page::Play && selected.as_ref() == Some(&i.id),
+                        format!("{} · {build}", summary.short()),
+                    )
+                }
                 InstanceKind::Port => {
                     let slug = &i.id["port:".len()..];
                     let summary = self.packs.iter().find(|p| p.slug == slug);

@@ -105,6 +105,7 @@ impl Launcher {
                 )
                 .child(self.glass_join_friend(tag, false, cx))
         };
+        let build_mods = self.glass_build_mods_card(tag, cx);
         div()
             .flex()
             .flex_col()
@@ -125,6 +126,7 @@ impl Launcher {
                 3,
                 actions,
             ))
+            .children(build_mods.map(|card| card.mt(px(16.))))
             .children(self.prepare_notice(cx).map(|notice| notice.mt(px(12.))))
             .children(
                 self.client_error
@@ -294,6 +296,175 @@ impl Launcher {
                     .children(version)
                     .children(whats_new),
             )
+    }
+
+    /// The build and mods card under Home's head: what the instance plays (a native build and
+    /// the mods compiled into it, a plain version, or Java with its loader), how many mods its
+    /// mods folder holds, and the two ways to them: open the folder, or download mods here.
+    fn glass_build_mods_card(&mut self, tag: &str, cx: &mut Context<Self>) -> Option<Div> {
+        let t = self.theme;
+        let instance = self.selected_instance()?.clone();
+        let java = instance.java.as_ref();
+        let summary = crate::instance_mods::mods_summary_cached(&instance.home, java.is_some());
+        let built = (java.is_none() && self.native_build_of(tag).is_some())
+            .then(|| crate::instance_mods::built_mods(tag))
+            .unwrap_or_default();
+        let modded = summary.modded() || !built.is_empty();
+        let (build_title, build_note) = if let Some(j) = java {
+            let title = self.sheet_version(&instance);
+            let note = if j.loader.is_some() {
+                tr("Java Edition with a mod loader").to_string()
+            } else {
+                tr("Regular Minecraft version, no mod loader").to_string()
+            };
+            (title, note)
+        } else if let Some(build) = self.native_build_of(tag) {
+            let commit = &build.horizon;
+            let short = &commit[..commit.len().min(7)];
+            let note = if built.is_empty() {
+                trf(
+                    "Native build made from {base} (Horizon {commit})",
+                    &[("base", &build.horizon()), ("commit", short)],
+                )
+            } else {
+                let mods = built
+                    .iter()
+                    .map(|(id, version, _)| format!("{id} {version}").trim().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                trf(
+                    "Native build made from {base}; built with mods: {mods}",
+                    &[
+                        ("base", &build.horizon()),
+                        ("mods", &mods),
+                    ],
+                )
+            };
+            (tag.to_string(), note)
+        } else if !tag.is_empty() {
+            let title = tag.to_string();
+            let note = trf(
+                "Regular Horizon version ({label}): no native build",
+                &[("label", &self.version_label(tag))],
+            );
+            (title, note)
+        } else {
+            (tr("No version installed").to_string(), String::new())
+        };
+        let title_color = if modded { ui::live() } else { white(ink::QUIET) };
+        let pill = div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .child(div().size(px(7.)).rounded_full().bg(title_color))
+            .child(
+                ui::text(12., FontWeight::SEMIBOLD, 1.)
+                    .text_color(title_color)
+                    .child(if modded {
+                        tr("With mods")
+                    } else {
+                        tr("Plain version")
+                    }),
+            );
+        let folder_name = if java.is_some() { "mods/" } else { "horizon-mods/" };
+        let folder = crate::instance_mods::mods_folder(&instance);
+        let open_instance = instance.clone();
+        let open = ui::quiet_icon(
+            "home-mods-folder",
+            Some("folder-01"),
+            tr("Open mods folder"),
+            36.,
+            &t,
+        )
+        .tooltip(ui::tip(folder.display().to_string()))
+        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+            crate::instance_mods::open_mods_folder(cx, &open_instance);
+            cx.notify();
+        }));
+        let download = ui::quiet_icon(
+            "home-download-mods",
+            Some("plus-sign"),
+            tr("Download mods"),
+            36.,
+            &t,
+        )
+        .tooltip(ui::tip(tr(
+            "Browse mods from the internet that work in Horizon",
+        )))
+        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            this.mods_set_kind(horizon_launcher::browser::Kind::Mod);
+            this.go(Page::Mods);
+            cx.notify();
+        }));
+        Some(
+            crate::glass::plate(radius::PANEL)
+                .p(px(16.))
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(18.))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(3.))
+                                .flex_1()
+                                .min_w(px(240.))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(10.))
+                                        .child(
+                                            ui::text(11., FontWeight::MEDIUM, 0.55)
+                                                .child(tr("Build")),
+                                        )
+                                        .child(pill),
+                                )
+                                .child(
+                                    ui::text(14., FontWeight::SEMIBOLD, ink::FULL)
+                                        .truncate()
+                                        .child(build_title),
+                                )
+                                .children((!build_note.is_empty()).then(|| {
+                                    ui::text(12.5, FontWeight::NORMAL, 0.62).child(build_note)
+                                })),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(3.))
+                                .flex_1()
+                                .min_w(px(240.))
+                                .child(
+                                    ui::text(11., FontWeight::MEDIUM, 0.55)
+                                        .child(tr("Mods in the mods folder")),
+                                )
+                                .child(
+                                    ui::text(14., FontWeight::SEMIBOLD, ink::FULL)
+                                        .child(summary.detail()),
+                                )
+                                .child(
+                                    ui::text(12.5, FontWeight::NORMAL, 0.55).child(trf(
+                                        "Folder: {path}",
+                                        &[("path", folder_name)],
+                                    )),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap(px(8.))
+                                .child(open)
+                                .child(download),
+                        ),
+                ),
+        )
     }
 
     /// "You've played for 41 h 06 min! Last played today.", or how long it has run now; then

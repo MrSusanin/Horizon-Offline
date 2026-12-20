@@ -43,6 +43,10 @@ pub(super) struct ModRow {
     pub(super) internals: Vec<String>,
     /// What the package is and its mod id, for a Horizon mod; None for a Java jar.
     pub(super) kind: Option<(ModKind, String)>,
+    /// A file or folder put in a Horizon mods directory that the package reader did not list
+    /// (`extra_entries`): shown so the whole folder is visible, with no switch, only Show file
+    /// and Remove.
+    pub(super) extra: bool,
 }
 
 impl ModRow {
@@ -65,8 +69,234 @@ impl ModRow {
     /// Whether it has an on/off switch: a local file has none when switching it could switch
     /// another mod (`native_status::Installed::switch`).
     pub(super) fn has_switch(&self) -> bool {
-        self.native.as_ref().is_none_or(|n| n.switch)
+        !self.extra && self.native.as_ref().is_none_or(|n| n.switch)
     }
+}
+
+/// What an instance's mods folder shows: every row, and how many are turned on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct ModsSummary {
+    pub(super) total: usize,
+    pub(super) enabled: usize,
+}
+
+impl ModsSummary {
+    pub(super) fn modded(self) -> bool {
+        self.total > 0
+    }
+
+    /// The sidebar's short phrase: the count first, so a narrow row keeps it.
+    pub(super) fn short(self) -> String {
+        if self.total == 0 {
+            tr("No mods").to_string()
+        } else {
+            trf("Mods: {count}", &[("count", &self.total.to_string())])
+        }
+    }
+
+    /// The Home card's line: how many are in the folder, and how many are on when they differ.
+    pub(super) fn detail(self) -> String {
+        if self.total == 0 {
+            tr("No mods in the folder").to_string()
+        } else if self.enabled == self.total {
+            trf(
+                "{count} in the mods folder, all on",
+                &[("count", &self.total.to_string())],
+            )
+        } else {
+            trf(
+                "{count} in the mods folder, {on} on",
+                &[
+                    ("count", &self.total.to_string()),
+                    ("on", &self.enabled.to_string()),
+                ],
+            )
+        }
+    }
+}
+
+/// The mods compiled into native build `tag` (`native-mods.json`), read once per tag: a tag
+/// names one build, and the sidebar asks on every frame.
+pub(super) fn built_mods(tag: &str) -> Vec<native_status::Mod> {
+    thread_local! {
+        static CACHE: std::cell::RefCell<HashMap<String, Vec<native_status::Mod>>> =
+            std::cell::RefCell::new(HashMap::new());
+    }
+    CACHE.with(|cache| {
+        cache
+            .borrow_mut()
+            .entry(tag.to_owned())
+            .or_insert_with(|| native_status::built(tag).unwrap_or_default())
+            .clone()
+    })
+}
+
+/// Where an instance's mods folder is: `mods/` for Java, `horizon-mods/` for Horizon.
+pub(super) fn mods_folder(instance: &instances::Instance) -> PathBuf {
+    if instance.java.is_some() {
+        instance.home.join("mods")
+    } else {
+        instance.home.join(java::MODS_DIR)
+    }
+}
+
+/// Opens the instance's mods folder, making it when it isn't there yet.
+pub(super) fn open_mods_folder(cx: &mut App, instance: &instances::Instance) {
+    let path = mods_folder(instance);
+    let _ = std::fs::create_dir_all(&path);
+    crate::glass_toast::open(cx, &path);
+}
+
+thread_local! {
+    /// The sidebar asks for every instance's count on every frame: kept for a moment per
+    /// instance, and dropped when the launcher changes a mod ([`invalidate_mods_summary`]).
+    static SUMMARY_CACHE: std::cell::RefCell<
+        HashMap<(PathBuf, bool), (std::time::Instant, u64, ModsSummary)>,
+    > = std::cell::RefCell::new(HashMap::new());
+    static SUMMARY_GEN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// How many rows the instance's mods folder has, and how many are on.
+pub(super) fn mods_summary_cached(home: &Path, java_instance: bool) -> ModsSummary {
+    let now = std::time::Instant::now();
+    let generation = SUMMARY_GEN.with(|g| g.get());
+    let key = (home.to_path_buf(), java_instance);
+    if let Some((at, seen, value)) =
+        SUMMARY_CACHE.with(|cache| cache.borrow().get(&key).copied())
+    {
+        if seen == generation && now.duration_since(at) < std::time::Duration::from_millis(400) {
+            return value;
+        }
+    }
+    let value = summarize_mods(home, java_instance);
+    SUMMARY_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if cache.len() > 64 {
+            cache.retain(|(path, _), _| path.exists());
+        }
+        cache.insert(key, (now, generation, value));
+    });
+    value
+}
+
+pub(super) fn invalidate_mods_summary() {
+    SUMMARY_GEN.with(|g| g.set(g.get().wrapping_add(1)));
+}
+
+fn path_key(file: &str) -> String {
+    file.replace('\\', "/").to_ascii_lowercase()
+}
+
+fn looks_like_mod_file(name: &str) -> bool {
+    if name.starts_with('.') {
+        return false;
+    }
+    let lower = name.to_ascii_lowercase();
+    let base = lower.strip_suffix(OFF).unwrap_or(&lower);
+    [".jar", ".zip", ".hmod", ".hnmod"]
+        .iter()
+        .any(|ext| base.ends_with(ext))
+}
+
+/// A file or folder in `horizon-mods/` or `horizon-native-mods/` the launcher's package reader
+/// did not list: a folder, a jar, a zip, or a disabled copy.
+struct ExtraEntry {
+    file: String,
+    name: String,
+    disabled: bool,
+}
+
+/// Lists the mod-like entries of both Horizon mods folders that `seen` doesn't name already,
+/// so the Home mods tab shows the whole folder, not only the packages it recognizes.
+fn extra_entries(home: &Path, seen: &HashSet<String>) -> Vec<ExtraEntry> {
+    let mut out = Vec::new();
+    for folder in [java::MODS_DIR, native_mods::INSTALLED] {
+        let Ok(dir) = std::fs::read_dir(home.join(folder)) else {
+            continue;
+        };
+        let mut entries: Vec<_> = dir.flatten().collect();
+        entries.sort_by_key(|e| e.file_name().to_string_lossy().to_ascii_lowercase());
+        for entry in entries {
+            let raw = entry.file_name().to_string_lossy().into_owned();
+            let is_dir = entry.path().is_dir();
+            if !is_dir && !looks_like_mod_file(&raw) {
+                continue;
+            }
+            let file = format!("{folder}/{raw}");
+            if seen.contains(&path_key(&file)) {
+                continue;
+            }
+            let disabled = !is_dir && raw.to_ascii_lowercase().ends_with(OFF);
+            let shown = match disabled {
+                true => raw[..raw.len() - OFF.len()].to_string(),
+                false => raw.clone(),
+            };
+            let lower = shown.to_ascii_lowercase();
+            let name = match lower.rsplit_once('.') {
+                Some((stem, ext))
+                    if [".jar", ".zip", ".hmod", ".hnmod"].iter().any(|e| e == ext) =>
+                {
+                    shown[..stem.len()].to_string()
+                }
+                _ => shown,
+            };
+            out.push(ExtraEntry {
+                file,
+                name,
+                disabled,
+            });
+        }
+    }
+    out
+}
+
+fn summarize_mods(home: &Path, java_instance: bool) -> ModsSummary {
+    if java_instance {
+        let Ok(dir) = std::fs::read_dir(home.join("mods")) else {
+            return ModsSummary::default();
+        };
+        let (mut total, mut enabled) = (0usize, 0usize);
+        for entry in dir.flatten() {
+            if !entry.path().is_file() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let on = name.ends_with(".jar");
+            let jar = name.strip_suffix(OFF).unwrap_or(&name);
+            if jar.ends_with(".jar") {
+                total += 1;
+                enabled += usize::from(on);
+            }
+        }
+        return ModsSummary { total, enabled };
+    }
+    let entries: Vec<installed::Entry> = installed::Installed::load(home)
+        .map(|list| list.entries)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|e| e.kind == PackKind::Mod)
+        .collect();
+    let mut seen = HashSet::new();
+    let (mut total, mut enabled) = (0usize, 0usize);
+    for e in &entries {
+        total += 1;
+        seen.insert(path_key(&e.file));
+        if horizon::mod_id(e).is_some_and(|id| java::is_enabled(home, id)) {
+            enabled += 1;
+        }
+    }
+    for native in native_status::untracked(home) {
+        total += 1;
+        seen.insert(path_key(&native.file));
+        if java::is_enabled(home, &native.id) {
+            enabled += 1;
+        }
+    }
+    for extra in extra_entries(home, &seen) {
+        total += 1;
+        enabled += usize::from(!extra.disabled);
+    }
+    ModsSummary { total, enabled }
 }
 
 /// Modrinth projects' icon URLs by project id, kept on disk beside the image cache so the icons
@@ -216,6 +446,7 @@ fn read_reporting(
                         native: None,
                         internals: Vec::new(),
                         kind: None,
+                        extra: false,
                     }
                 })
             })
@@ -254,13 +485,14 @@ fn read_reporting(
                         .as_ref()
                         .ok()
                         .map(|p| (ModKind::of(&p.manifest), p.manifest.id.clone())),
+                    extra: false,
                 }
             })
             .inspect(|row| found(&row.name))
             .collect()
     };
     if !java_instance {
-        let untracked = native_status::untracked_reporting(home, found);
+        let untracked = native_status::untracked_reporting(home, &mut found);
         rows.extend(untracked.into_iter().map(|native| {
             let icon = mod_icons::load(native.icon.as_ref().map(|i| i.as_deref()));
             // A hand-copied `.hmod` in `horizon-mods/` is wasm or content: its manifest says which.
@@ -283,8 +515,29 @@ fn read_reporting(
                 kind: kind.map(|kind| (kind, native.id.clone())),
                 internals: native.internals.clone(),
                 native: Some(native),
+                extra: false,
             }
         }));
+        let seen: HashSet<String> = rows.iter().map(|r| path_key(&r.file)).collect();
+        for extra in extra_entries(home, &seen) {
+            found(&extra.name);
+            rows.push(ModRow {
+                file: extra.file.clone(),
+                name: extra.name.clone(),
+                version: String::new(),
+                on: !extra.disabled,
+                entry: None,
+                icon: None,
+                error: Some(
+                    tr("In the mods folder; not a Horizon mod package (.hmod)").to_string(),
+                ),
+                missing: false,
+                native: None,
+                internals: Vec::new(),
+                kind: None,
+                extra: true,
+            });
+        }
     }
     rows.sort_by_key(|r| r.name.to_lowercase());
     Ok(rows)
@@ -319,6 +572,34 @@ fn java_fingerprint(home: &Path) -> String {
             .collect();
         names.sort();
         out += &names.join("\n");
+    }
+    out
+}
+
+/// What a Horizon instance's extra rows depend on: folders, jars, zips and disabled copies put
+/// in `horizon-mods/` or `horizon-native-mods/` that `native_status::fingerprint` (only
+/// `.hmod` files and the manifest) does not name.
+fn horizon_folder_fingerprint(home: &Path) -> String {
+    let mut out = String::new();
+    for folder in [java::MODS_DIR, native_mods::INSTALLED] {
+        let Ok(dir) = std::fs::read_dir(home.join(folder)) else {
+            continue;
+        };
+        let mut names: Vec<String> = dir
+            .flatten()
+            .map(|e| {
+                let meta = e.metadata().ok();
+                let time = meta.as_ref().and_then(|m| m.modified().ok());
+                format!(
+                    "{} {:?} {:?} {time:?}",
+                    e.file_name().to_string_lossy(),
+                    meta.as_ref().map(|m| m.is_dir()),
+                    meta.as_ref().map(|m| m.len())
+                )
+            })
+            .collect();
+        names.sort();
+        out.push_str(&format!("{folder}:\n{}\n", names.join("\n")));
     }
     out
 }
@@ -362,6 +643,7 @@ impl Launcher {
     pub(super) fn instance_mods_changed(&mut self) {
         self.instance_mods.invalidate();
         self.instance_mods.cull.reset();
+        invalidate_mods_summary();
     }
 
     /// Whether the selected instance has mods to show: Horizon's always, a Java one with a loader.
@@ -394,7 +676,11 @@ impl Launcher {
         let fingerprint = if java_instance {
             java_fingerprint(&home)
         } else {
-            native_status::fingerprint(&home, None)
+            format!(
+                "{}{}",
+                native_status::fingerprint(&home, None),
+                horizon_folder_fingerprint(&home)
+            )
         };
         m.observe_fingerprint(fingerprint);
         if m.fresh || m.reading || m.failed.is_some() {

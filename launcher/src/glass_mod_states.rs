@@ -67,6 +67,7 @@ fn row(name: &str, kind: ModKind, error: Option<&str>) -> ModRow {
         native: None,
         internals: Vec::new(),
         kind: Some((kind, name.into())),
+        extra: false,
     }
 }
 

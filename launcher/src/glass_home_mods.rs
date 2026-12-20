@@ -17,10 +17,12 @@ impl Launcher {
         let t = self.theme;
         let busy = self.mods.busy.is_some();
         let updates = self.mods_updatable().len();
-        let name = self
-            .selected_instance()
+        let instance = self.selected_instance().cloned();
+        let name = instance
+            .as_ref()
             .map(|i| i.name.clone())
             .unwrap_or_default();
+        let folder = instance.as_ref().map(instance_mods::mods_folder);
         let m = &self.instance_mods;
         let (fresh, count) = (m.fresh, m.list.len());
         let mut body = div().flex().flex_col();
@@ -31,13 +33,38 @@ impl Launcher {
                 .child(m.pending_list(&self.content_scroll.handle));
         }
         if count == 0 {
+            let path = folder
+                .as_ref()
+                .map_or_else(String::new, |p| p.display().to_string());
+            let open = instance.clone();
             return body.child(
                 ui::empty()
                     .flex()
-                    .gap(px(4.))
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(10.))
                     .child(trf("No mods in {name} yet.", &[("name", &name)]))
+                    .when(folder.is_some(), |d| {
+                        d.child(
+                            ui::text(13., FontWeight::NORMAL, 0.55)
+                                .child(trf("Mods folder: {path}", &[("path", &path)])),
+                        )
+                    })
+                    .children(open.map(|instance| {
+                        ui::quiet_icon(
+                            "instance-mods-empty-folder",
+                            Some("folder-01"),
+                            tr("Open mods folder"),
+                            36.,
+                            &t,
+                        )
+                        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                            instance_mods::open_mods_folder(cx, &instance);
+                            cx.notify();
+                        }))
+                    }))
                     .child(
-                        ui::link("instance-mods-find", tr("Find mods"), &t).on_click(find_mods(cx)),
+                        ui::link("instance-mods-find", tr("Download mods"), &t).on_click(find_mods(cx)),
                     ),
             );
         }
@@ -91,14 +118,31 @@ impl Launcher {
                     .child(field)
                     .children(update_all)
                     .children(remove_missing)
+                    .children(instance.clone().map(|instance| {
+                        ui::quiet_icon(
+                            "instance-mods-folder",
+                            Some("folder-01"),
+                            tr("Open mods folder"),
+                            36.,
+                            &t,
+                        )
+                        .tooltip(ui::tip(folder.as_ref().map_or_else(String::new, |p| {
+                            p.display().to_string()
+                        })))
+                        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                            instance_mods::open_mods_folder(cx, &instance);
+                            cx.notify();
+                        }))
+                    }))
                     .child(
                         ui::quiet_icon(
                             "instance-mods-add",
                             Some("plus-sign"),
-                            tr("Find mods"),
+                            tr("Download mods"),
                             36.,
                             &t,
                         )
+                        .tooltip(ui::tip(tr("Browse mods from the internet that work in Horizon")))
                         .on_click(find_mods(cx)),
                     ),
             ),
@@ -347,6 +391,7 @@ impl Launcher {
         let (word, color) = match id.as_deref() {
             _ if row.missing => (tr("File missing"), ui::warn()),
             _ if !row.on => (tr("Off"), white(ink::QUIET)),
+            _ if row.extra => (tr("In folder"), white(ink::QUIET)),
             _ if row.error.is_some() => (tr("Failed"), ui::danger()),
             None => (tr("Ready"), ui::live()),
             // The last build left it out: the card above says why, with Switch off.
@@ -625,10 +670,18 @@ impl Launcher {
                 self.instance_mods_changed();
                 return;
             }
-            _ => std::fs::remove_file(home.join(&row.file)).map_err(|e| e.to_string()),
+            _ => {
+                let path = home.join(&row.file);
+                if path.is_dir() {
+                    std::fs::remove_dir_all(&path).map_err(|e| e.to_string())
+                } else {
+                    std::fs::remove_file(&path).map_err(|e| e.to_string())
+                }
+            }
         };
         self.mods.message = Some(result.map(|()| trf("Removed {name}.", &[("name", &row.name)])));
         self.instance_mods_changed();
+        self.mods.reload_installed();
     }
 }
 

@@ -228,10 +228,28 @@ impl Launcher {
         }
         match i.kind {
             InstanceKind::Default | InstanceKind::Own => {
+                // The count first: on a narrow row the build name may be cut, the mods stay.
+                let summary =
+                    crate::instance_mods::mods_summary_cached(&i.home, i.java.is_some());
                 let tag = self.version_of(i).cloned();
+                // Mods compiled into the native build count as mods the instance has too.
+                let built_in = tag
+                    .as_deref()
+                    .filter(|tag| self.native_build_of(tag).is_some())
+                    .map_or(0, |tag| crate::instance_mods::built_mods(tag).len());
+                let mod_tone = if summary.modded() || built_in > 0 {
+                    Tone::Live
+                } else {
+                    Tone::Off
+                };
+                let mods = if summary.total == 0 && built_in > 0 {
+                    trf("Built in: {count}", &[("count", &built_in.to_string())])
+                } else {
+                    summary.short()
+                };
                 let prepared = tag.as_deref().is_some_and(backend::is_prepared);
                 match (&i.java, &tag, &i.version) {
-                    (Some(java), _, _) => (Tone::Live, java_line(java)),
+                    (Some(java), _, _) => (mod_tone, format!("{mods} · {}", java_line(java))),
                     (None, None, Some(own)) => (
                         Tone::Warn,
                         trf("{version} is not installed", &[("version", own)]),
@@ -244,17 +262,23 @@ impl Launcher {
                     ),
                     (None, Some(_), _) if !prepared => (Tone::Warn, tr("Needs preparing").into()),
                     (None, Some(tag), _) if self.native_build_of(tag).is_some() => {
-                        let build = self.native_build_of(tag).unwrap_or_default();
+                        let tail = tag.rsplit('-').next().unwrap_or(tag.as_str());
+                        let build = format!("native {}", &tail[..tail.len().min(8)]);
                         (
-                            Tone::Live,
-                            trf(
-                                "Native build · {version}",
-                                &[("version", &build.horizon_short())],
+                            mod_tone,
+                            format!(
+                                "{mods} · {}",
+                                trf("Build: {version}", &[("version", &build)])
                             ),
                         )
                     }
-                    (None, Some(tag), Some(_)) => (Tone::Live, format!("{} · {tag}", tr("Ready"))),
-                    (None, Some(_), None) => (Tone::Live, tr("Ready").into()),
+                    (None, Some(tag), Some(_)) => (
+                        mod_tone,
+                        format!("{mods} · {} · {tag}", tr("Ready")),
+                    ),
+                    (None, Some(tag), None) => {
+                        (mod_tone, format!("{mods} · {}", self.version_label(tag)))
+                    }
                 }
             }
             InstanceKind::Port => {

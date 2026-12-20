@@ -46,20 +46,85 @@ impl Launcher {
         }
     }
 
+    /// Under the search on the Mods tab: how many mods the selected instance already has,
+    /// with buttons to its installed-mods list and to the folder itself.
+    fn mods_catalog_line(&self, cx: &mut Context<Self>) -> Option<Div> {
+        if self.mods.kind != PackKind::Mod {
+            return None;
+        }
+        let t = self.theme;
+        let instance = self.selected_instance()?.clone();
+        let summary =
+            crate::instance_mods::mods_summary_cached(&instance.home, instance.java.is_some());
+        let folder = crate::instance_mods::mods_folder(&instance);
+        let open_instance = instance.clone();
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(10.))
+                .child(
+                    ui::text(13., FontWeight::NORMAL, 0.62).child(trf(
+                        "Installed in {instance}: {mods}",
+                        &[("instance", &instance.name), ("mods", &summary.detail())],
+                    )),
+                )
+                .child(
+                    ui::quiet_icon(
+                        "mods-open-installed",
+                        Some("puzzle"),
+                        tr("Installed mods"),
+                        32.,
+                        &t,
+                    )
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.home_tab = home_tabs::HomeTab::Mods;
+                        this.go(Page::Play);
+                        cx.notify();
+                    })),
+                )
+                .child(
+                    ui::quiet_icon(
+                        "mods-open-folder",
+                        Some("folder-01"),
+                        tr("Open mods folder"),
+                        32.,
+                        &t,
+                    )
+                    .tooltip(ui::tip(folder.display().to_string()))
+                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                        crate::instance_mods::open_mods_folder(cx, &open_instance);
+                        cx.notify();
+                    })),
+                ),
+        )
+    }
+
     pub(super) fn glass_mods_page(&mut self, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
         let instance = self
             .selected_instance()
             .map_or_else(|| "Horizon".to_owned(), |i| i.name.clone());
-        let head = ui::page_head(
-            tr("Mods"),
+        let subtitle: String = if self.mods.kind == PackKind::Mod {
+            if self.mods.java.is_some() {
+                trf(
+                    "Mods from Modrinth for {instance}: press Install to download one straight into it.",
+                    &[("instance", &instance)],
+                )
+            } else {
+                trf(
+                    "Mods from the internet that work in Horizon. Press Install to download one into {instance} and turn it on, right in the launcher.",
+                    &[("instance", &instance)],
+                )
+            }
+        } else {
             trf(
                 "Everything you install goes into {instance}. Pick another instance on the left to fill that one.",
                 &[("instance", &instance)],
-            ),
-        )
-        .pt_0()
-        .mb_0();
+            )
+        };
+        let head = ui::page_head(tr("Mods"), subtitle).pt_0().mb_0();
         let open = self.mods.kind;
         let active = KINDS.iter().position(|(k, _, _)| *k == open).unwrap_or(0);
         let items: Vec<_> = KINDS
@@ -165,6 +230,7 @@ impl Launcher {
             .children(source_controls)
             .children(self.mods_filters_body(cx))
             .children(self.mods_target_line(cx))
+            .children(self.mods_catalog_line(cx))
             .children(self.mods_left_out_note());
         let list = crate::glass::plate(radius::PANEL)
             .flex()
