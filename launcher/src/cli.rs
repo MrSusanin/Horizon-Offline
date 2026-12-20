@@ -1972,7 +1972,7 @@ fn update(check: bool, as_json: bool) -> Result<(), String> {
     }
     Ok(())
 }
-/// `account вЂ¦`: names and UUIDs only; tokens are never printed.
+/// `account …`: names and UUIDs only; tokens are never printed.
 fn account_command(action: AccountCmd, as_json: bool) -> Result<(), String> {
     let mut accounts = Accounts::load();
     match action {
@@ -2021,14 +2021,13 @@ fn account_command(action: AccountCmd, as_json: bool) -> Result<(), String> {
     }
     Ok(())
 }
-
 /// What a bug report says first when a newer launcher is out (#18631).
 fn old_launcher_note() -> Option<String> {
     use horizon_launcher::bug_report;
     bug_report::old_launcher_note(backend::VERSION, bug_report::newer_launcher().as_deref())
 }
 
-/// `data`: the same consent as Settings в†’ Data collection.
+/// `data`: the same consent as Settings → Data collection.
 fn data(action: DataCmd, as_json: bool) -> Result<(), String> {
     use horizon_launcher::telemetry;
     let review =
@@ -2359,13 +2358,13 @@ fn mods(action: ModsCmd, as_json: bool) -> Result<(), String> {
                             println!("  {line}");
                         }
                         if let Some(why) = support.reason() {
-                            println!("  {} В· {why}", support.label());
+                            println!("  {} · {why}", support.label());
                         }
                         continue;
                     }
                     let unchecked = p.kind == Kind::Mod && support.installable();
                     println!(
-                        "{}  ({})  {} В· {} downloads\n  {}",
+                        "{}  ({})  {} · {} downloads\n  {}",
                         p.title,
                         p.slug,
                         if unchecked {
@@ -2736,14 +2735,14 @@ fn after_exit(instance: &instances::Instance, vars: &[(&'static str, std::ffi::O
     }
 }
 
-/// `1280x720` (or `1280Г—720`), or `default` for none.
+/// `1280x720` (or `1280×720`), or `default` for none.
 fn parse_window(text: &str) -> Result<Option<(u32, u32)>, String> {
     let text = text.trim();
     if text.eq_ignore_ascii_case("default") {
         return Ok(None);
     }
     let size = text
-        .split_once(['x', 'X', 'Г—'])
+        .split_once(['x', 'X', '×'])
         .and_then(|(w, h)| Some((w.trim().parse().ok()?, h.trim().parse().ok()?)))
         .filter(|&(w, h): &(u32, u32)| (1..=16384).contains(&w) && (1..=16384).contains(&h));
     match size {
@@ -3994,7 +3993,7 @@ mod tests {
     #[test]
     fn window_sizes() {
         assert_eq!(parse_window("1280x720"), Ok(Some((1280, 720))));
-        assert_eq!(parse_window(" 1920 Г— 1080 "), Ok(Some((1920, 1080))));
+        assert_eq!(parse_window(" 1920 × 1080 "), Ok(Some((1920, 1080))));
         assert_eq!(parse_window("Default"), Ok(None));
         assert!(parse_window("0x720").is_err());
         assert!(parse_window("big").is_err());

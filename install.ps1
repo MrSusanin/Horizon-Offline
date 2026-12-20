@@ -77,8 +77,7 @@ foreach ($lnk in $places) {
 Say "Shortcuts: Start menu and desktop"
 Say "Installed in $Dir"
 Write-Host ""
-Write-Host "  Next: open the launcher, press Prepare (it uses your own Minecraft 26.3), then Play." -ForegroundColor Green
+Write-Host "  Next: open the launcher, press Prepare (it uses your Minecraft 26.3), then Play." -ForegroundColor Green
 Write-Host ""
 
 if (-not $NoStart) { Start-Process $Target }
-

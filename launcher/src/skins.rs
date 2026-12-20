@@ -3,8 +3,8 @@
 //! `HORIZON_OFFLINE_SKIN`, `HORIZON_OFFLINE_SKIN_MODEL` and `HORIZON_OFFLINE_CAPE` when that
 //! name plays, and draws them on the local player (`skins::offline_skin`, `skins::offline_cape`).
 //!
-//! Skins are the layout every Java Edition skin uses: 64Г—64, or the older 64Г—32 (whose left arm
-//! and leg are the right ones mirrored). Capes are 64Г—32 (or the older 22Г—17).
+//! Skins are the layout every Java Edition skin uses: 64×64, or the older 64×32 (whose left arm
+//! and leg are the right ones mirrored). Capes are 64×32 (or the older 22×17).
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -62,24 +62,24 @@ fn decode(bytes: &[u8]) -> Result<image::RgbaImage, String> {
         .map_err(|_| "That isn't a PNG picture.".to_string())
 }
 
-/// A skin's picture, if it is one: 64Г—64 or 64Г—32.
+/// A skin's picture, if it is one: 64×64 or 64×32.
 pub fn read_skin(bytes: &[u8]) -> Result<image::RgbaImage, String> {
     let png = decode(bytes)?;
     match png.dimensions() {
         (64, 64) | (64, 32) => Ok(png),
         (w, h) => Err(format!(
-            "A skin is 64Г—64 (or the older 64Г—32) pixels; this one is {w}Г—{h}."
+            "A skin is 64×64 (or the older 64×32) pixels; this one is {w}×{h}."
         )),
     }
 }
 
-/// A cape's picture, if it is one: 64Г—32 or 22Г—17.
+/// A cape's picture, if it is one: 64×32 or 22×17.
 pub fn read_cape(bytes: &[u8]) -> Result<image::RgbaImage, String> {
     let png = decode(bytes)?;
     match png.dimensions() {
         (64, 32) | (22, 17) => Ok(png),
         (w, h) => Err(format!(
-            "A cape is 64Г—32 (or the older 22Г—17) pixels; this one is {w}Г—{h}."
+            "A cape is 64×32 (or the older 22×17) pixels; this one is {w}×{h}."
         )),
     }
 }
@@ -87,8 +87,8 @@ pub fn read_cape(bytes: &[u8]) -> Result<image::RgbaImage, String> {
 /// A part of the skin copied to the front view: from (x, y), its size, to (x, y), mirrored.
 type Part = (u32, u32, u32, u32, u32, u32, bool);
 
-/// The front of the player, 16Г—32 texels: head, body, arms and legs, each with its outer layer
-/// over it (64Г—64 skins have one for every part; 64Г—32 only for the head).
+/// The front of the player, 16×32 texels: head, body, arms and legs, each with its outer layer
+/// over it (64×64 skins have one for every part; 64×32 only for the head).
 pub fn front(skin: &image::RgbaImage, model: Model) -> Vec<[u8; 4]> {
     let w = 16usize;
     let mut out = vec![[0u8; 4]; w * 32];
@@ -133,7 +133,7 @@ pub fn front(skin: &image::RgbaImage, model: Model) -> Vec<[u8; 4]> {
     out
 }
 
-/// The cape's outside, 10Г—16 texels.
+/// The cape's outside, 10×16 texels.
 pub fn cape_front(cape: &image::RgbaImage) -> Vec<[u8; 4]> {
     let mut out = Vec::with_capacity(160);
     for y in 1..17 {
