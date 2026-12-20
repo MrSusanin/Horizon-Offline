@@ -234,7 +234,7 @@ fn extra_entries(home: &Path, seen: &HashSet<String>) -> Vec<ExtraEntry> {
             let lower = shown.to_ascii_lowercase();
             let name = match lower.rsplit_once('.') {
                 Some((stem, ext))
-                    if [".jar", ".zip", ".hmod", ".hnmod"].iter().any(|e| e == ext) =>
+                    if [".jar", ".zip", ".hmod", ".hnmod"].iter().any(|e| *e == ext) =>
                 {
                     shown[..stem.len()].to_string()
                 }
