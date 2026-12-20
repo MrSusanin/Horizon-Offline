@@ -113,6 +113,7 @@ impl Launcher {
             ui::list_head(note).child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap(px(8.))
                     .child(field)

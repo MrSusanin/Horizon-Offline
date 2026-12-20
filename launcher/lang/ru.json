@@ -1374,6 +1374,7 @@
   "Mods: {count}": "Моды: {count}",
   "No mods in the folder": "В папке нет модов",
   "Built in: {count}": "В сборке: {count}",
+  "Built with: {mods}": "Собрано с модами: {mods}",
   "{count} in the mods folder, all on": "В папке модов: {count}, все включены",
   "{count} in the mods folder, {on} on": "В папке модов: {count}, включено: {on}",
   "In the mods folder; not a Horizon mod package (.hmod)": "Лежит в папке модов, но это не мод Horizon (.hmod)",

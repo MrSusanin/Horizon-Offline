@@ -664,6 +664,15 @@ impl Launcher {
                         "Built on {base}",
                         &[("base", &self.version_label(&about.base))],
                     ));
+                    let built = crate::instance_mods::built_mods(&tag);
+                    if !built.is_empty() {
+                        let mods = built
+                            .iter()
+                            .map(|(id, version, _)| format!("{id} {version}").trim().to_string())
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        line.push(trf("Built with: {mods}", &[("mods", &mods)]));
+                    }
                     // The build's own name stays in the details, for reports.
                     line.push(tag.clone());
                 }
