@@ -144,7 +144,7 @@ impl Launcher {
 
     /// The nickname field: Enter saves, Escape leaves the field, every edit is kept in the
     /// field until Save is pressed (the profile's name changes only on save).
-    fn profile_name_field(&self, cx: &mut Context<Self>, width: f32) -> Div {
+    fn profile_name_field(&self, cx: &mut Context<Self>, width: f32) -> Stateful<Div> {
         let t = self.theme;
         let focused = self.name_focused;
         let field = div()
